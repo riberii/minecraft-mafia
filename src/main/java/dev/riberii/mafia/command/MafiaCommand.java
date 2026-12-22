@@ -23,7 +23,7 @@ import java.util.UUID;
 public final class MafiaCommand implements TabExecutor {
 
     private static final List<String> SUBCOMMANDS = List.of(
-            "add", "remove", "list", "role", "cooldown", "countdown",
+            "add", "remove", "list", "role", "cooldown", "countdown", "combattag",
             "grace", "shieldpop", "announce", "chat", "meeting", "border", "setspawn",
             "start", "skip", "stop"
     );
@@ -58,6 +58,7 @@ public final class MafiaCommand implements TabExecutor {
             case "role" -> handleRole(sender, args);
             case "cooldown" -> handleCooldown(sender, args);
             case "countdown" -> handleCountdown(sender, args);
+            case "combattag" -> handleCombatTag(sender, args);
             case "grace" -> handleGrace(sender, args);
             case "shieldpop" -> handleShieldPop(sender, args);
             case "announce" -> handleAnnounce(sender, args);
@@ -136,6 +137,7 @@ public final class MafiaCommand implements TabExecutor {
                 + ", doctor=" + config.getDoctorCount(), NamedTextColor.AQUA));
         sender.sendMessage(Component.text("Cooldown: " + config.getKillerCooldownMinutes() + " min"
                 + " | Innocent countdown: " + config.getInnocentCountdownMinutes() + " min"
+                + " | Combat tag: " + config.getCombatTagSeconds() + " s"
                 + " | Grace: " + config.getGraceMinutes() + " min (" + config.getGraceBlockMode().name().toLowerCase(Locale.ROOT) + ")", NamedTextColor.GRAY));
         sender.sendMessage(Component.text("Meeting: every " + config.getMeetingIntervalMinutes() + " min"
                 + " | Discussion: " + config.getDiscussionSeconds() + " s"
@@ -197,6 +199,20 @@ public final class MafiaCommand implements TabExecutor {
         }
         config.setInnocentCountdownMinutes(minutes);
         sender.sendMessage(Component.text("Set innocent-vs-innocent countdown to " + minutes + " minute(s).", NamedTextColor.GREEN));
+    }
+
+    private void handleCombatTag(CommandSender sender, String[] args) {
+        if (args.length < 2) {
+            sender.sendMessage(Component.text("Usage: /mafia combattag <seconds>", NamedTextColor.RED));
+            return;
+        }
+        Integer seconds = parseNonNegativeInt(args[1]);
+        if (seconds == null) {
+            sender.sendMessage(Component.text("Seconds must be a non-negative integer (0 disables).", NamedTextColor.RED));
+            return;
+        }
+        config.setCombatTagSeconds(seconds);
+        sender.sendMessage(Component.text("Set combat-log tag duration to " + seconds + " second(s).", NamedTextColor.GREEN));
     }
 
     private void handleGrace(CommandSender sender, String[] args) {
@@ -323,7 +339,7 @@ public final class MafiaCommand implements TabExecutor {
     }
 
     private void sendUsage(CommandSender sender) {
-        sender.sendMessage(Component.text("Usage: /mafia <add|remove|list|role|cooldown|countdown|grace|shieldpop|announce|chat|meeting|border|setspawn|start|skip|stop>", NamedTextColor.YELLOW));
+        sender.sendMessage(Component.text("Usage: /mafia <add|remove|list|role|cooldown|countdown|combattag|grace|shieldpop|announce|chat|meeting|border|setspawn|start|skip|stop>", NamedTextColor.YELLOW));
     }
 
     private Integer parseNonNegativeInt(String raw) {

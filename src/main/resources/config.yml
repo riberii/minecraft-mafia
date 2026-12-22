@@ -1,6 +1,6 @@
 # Minecraft Mafia (version 2) configuration
 # config-version tracks one-time default migrations; do not lower it manually.
-config-version: 2
+config-version: 3
 
 roles:
   killer: 5
@@ -15,6 +15,7 @@ timers:
   grace-minutes: 10
   killer-cooldown-minutes: 10
   innocent-countdown-minutes: 5
+  combat-tag-seconds: 15
   meeting-interval-minutes: 60
   discussion-seconds: 180
   vote-seconds: 45
@@ -36,8 +37,8 @@ meeting-shield-pop-teleport: true
 # false = never publicly announce deaths or roles (natural, murder, countdown, vote-out)
 announce-deaths: false
 
-# false = living text chat is off at all times including meetings; true = allowed during discussion only
-discussion-chat: false
+# true = living text chat allowed during discussion only; false = off at all times including meetings
+discussion-chat: true
 
 border:
   start: 1000

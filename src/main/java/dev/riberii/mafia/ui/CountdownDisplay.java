@@ -1,5 +1,7 @@
 package dev.riberii.mafia.ui;
 
+import dev.riberii.mafia.core.GamePhase;
+import dev.riberii.mafia.core.GameSettings;
 import dev.riberii.mafia.core.PlayerRecord;
 import dev.riberii.mafia.game.GameHooks;
 import dev.riberii.mafia.game.GameManager;
@@ -21,13 +23,47 @@ public final class CountdownDisplay implements GameHooks {
 
     private final GameManager gameManager;
     private final Map<UUID, BossBar> activeBars = new HashMap<>();
+    private BossBar phaseBar;
+    private long phaseTotalMs = 0L;
 
     public CountdownDisplay(GameManager gameManager) {
         this.gameManager = gameManager;
     }
 
     @Override
+    public void onPhaseChanged(GamePhase oldPhase, GamePhase newPhase) {
+        long now = System.currentTimeMillis();
+        GameSettings settings = gameManager.getSettings();
+        if (!newPhase.isActive() || settings == null) {
+            hidePhaseBar();
+            return;
+        }
+
+        phaseTotalMs = switch (newPhase) {
+            case GRACE -> settings.graceSeconds() * 1000L;
+            case SURVIVAL -> settings.meetingIntervalSeconds() * 1000L;
+            case DISCUSSION -> settings.discussionSeconds() * 1000L;
+            case VOTE -> settings.voteSeconds() * 1000L;
+            default -> 0L;
+        };
+
+        if (phaseTotalMs <= 0L) {
+            hidePhaseBar();
+            return;
+        }
+
+        updatePhaseBar(now);
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (phaseBar != null) {
+                player.showBossBar(phaseBar);
+            }
+        }
+    }
+
+    @Override
     public void onTick(long nowMs) {
+        updatePhaseBar(nowMs);
+
         long totalCountdownMs = Math.max(1L, gameManager.getSettings().innocentCountdownSeconds() * 1000L);
 
         // Clean up bars whose players died, saved by shield, or left
@@ -67,12 +103,18 @@ public final class CountdownDisplay implements GameHooks {
             if (rec.isOnKillerCooldown(nowMs)) {
                 long remSec = (rec.getRemainingKillerCooldownMs(nowMs) + 999L) / 1000L;
                 player.sendActionBar(Component.text("Kill cooldown: " + GameManager.formatDuration(remSec), NamedTextColor.DARK_RED));
+            } else if (gameManager.getPhase() == GamePhase.SURVIVAL && rec.isInCombat(nowMs)) {
+                long remSec = (rec.getRemainingCombatTagMs(nowMs) + 999L) / 1000L;
+                player.sendActionBar(Component.text("In combat: " + GameManager.formatDuration(remSec) + " (logging out kills you)", NamedTextColor.GOLD));
             }
         }
     }
 
     @Override
     public void onPlayerJoined(Player player, boolean isSpectator) {
+        if (phaseBar != null) {
+            player.showBossBar(phaseBar);
+        }
         BossBar bar = activeBars.get(player.getUniqueId());
         if (bar != null) {
             player.showBossBar(bar);
@@ -81,6 +123,7 @@ public final class CountdownDisplay implements GameHooks {
 
     @Override
     public void onGameStopped() {
+        hidePhaseBar();
         for (Map.Entry<UUID, BossBar> entry : activeBars.entrySet()) {
             Player p = Bukkit.getPlayer(entry.getKey());
             if (p != null) {
@@ -88,5 +131,68 @@ public final class CountdownDisplay implements GameHooks {
             }
         }
         activeBars.clear();
+    }
+
+    private void updatePhaseBar(long nowMs) {
+        GamePhase phase = gameManager.getPhase();
+        if (!phase.isActive() || phaseTotalMs <= 0L) {
+            hidePhaseBar();
+            return;
+        }
+
+        long remSec;
+        String label;
+        BossBar.Color color;
+        switch (phase) {
+            case GRACE -> {
+                remSec = gameManager.getPhaseRemainingSeconds(nowMs);
+                label = "Grace period ends in " + GameManager.formatDuration(remSec);
+                color = BossBar.Color.YELLOW;
+            }
+            case SURVIVAL -> {
+                remSec = gameManager.getNextMeetingRemainingSeconds(nowMs);
+                label = "Next meeting in " + GameManager.formatDuration(remSec);
+                color = BossBar.Color.BLUE;
+            }
+            case DISCUSSION -> {
+                remSec = gameManager.getPhaseRemainingSeconds(nowMs);
+                label = "Discussion ends in " + GameManager.formatDuration(remSec);
+                color = BossBar.Color.GREEN;
+            }
+            case VOTE -> {
+                remSec = gameManager.getPhaseRemainingSeconds(nowMs);
+                label = "Voting ends in " + GameManager.formatDuration(remSec);
+                color = BossBar.Color.PURPLE;
+            }
+            default -> {
+                hidePhaseBar();
+                return;
+            }
+        }
+
+        float totalSec = Math.max(1f, phaseTotalMs / 1000f);
+        float progress = Math.max(0f, Math.min(1f, remSec / totalSec));
+        Component title = Component.text(label, NamedTextColor.WHITE);
+
+        if (phaseBar == null) {
+            phaseBar = BossBar.bossBar(title, progress, color, BossBar.Overlay.PROGRESS);
+            for (Player player : Bukkit.getOnlinePlayers()) {
+                player.showBossBar(phaseBar);
+            }
+        } else {
+            phaseBar.name(title);
+            phaseBar.progress(progress);
+            phaseBar.color(color);
+        }
+    }
+
+    private void hidePhaseBar() {
+        if (phaseBar != null) {
+            for (Player player : Bukkit.getOnlinePlayers()) {
+                player.hideBossBar(phaseBar);
+            }
+            phaseBar = null;
+        }
+        phaseTotalMs = 0L;
     }
 }

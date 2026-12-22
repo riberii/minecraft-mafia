@@ -353,6 +353,12 @@ public final class GameManager {
     }
 
     private void startMeeting(long now) {
+        // Any player disconnected when discussion starts dies automatically
+        eliminateDisconnectedPlayers("discussion started");
+        if (!phase.isActive() || checkAndHandleWin()) {
+            return;
+        }
+
         savedPreMeetingLocations.clear();
         List<PlayerRecord> living = getLivingRecords();
         for (PlayerRecord record : living) {
@@ -383,6 +389,12 @@ public final class GameManager {
     }
 
     private void startVote(long now) {
+        // Any player disconnected when voting starts dies automatically
+        eliminateDisconnectedPlayers("voting started");
+        if (!phase.isActive() || checkAndHandleWin()) {
+            return;
+        }
+
         voteTally.clear();
         setPhase(GamePhase.VOTE, now + settings.voteSeconds() * 1000L);
         broadcast(Component.text("Voting (" + formatDuration(settings.voteSeconds())
@@ -426,11 +438,14 @@ public final class GameManager {
             broadcast(Component.text("Skip won. Nobody was voted out.", NamedTextColor.YELLOW));
         }
 
+        // Any player disconnected when voting ends dies automatically
+        eliminateDisconnectedPlayers("voting ended");
+
         for (GameHooks hook : hooks) {
             hook.onMeetingEnded();
         }
 
-        if (checkAndHandleWin()) {
+        if (!phase.isActive() || checkAndHandleWin()) {
             return;
         }
 
@@ -667,7 +682,20 @@ public final class GameManager {
         if (revealManager != null) {
             revealManager.tagDetectiveBook(book);
         }
-        player.getInventory().addItem(book);
+        // Place in main inventory (slot 9+) instead of the hotbar (0-8) so it isn't accidentally shown
+        int targetSlot = -1;
+        for (int slot = 9; slot <= 35; slot++) {
+            ItemStack existing = player.getInventory().getItem(slot);
+            if (existing == null || existing.getType().isAir()) {
+                targetSlot = slot;
+                break;
+            }
+        }
+        if (targetSlot >= 0) {
+            player.getInventory().setItem(targetSlot, book);
+        } else {
+            player.getInventory().addItem(book);
+        }
     }
 
     private String roleSubtitle(Role role) {
@@ -712,9 +740,35 @@ public final class GameManager {
     public void handleQuit(Player player) {
         if (!phase.isActive()) return;
         PlayerRecord record = records.get(player.getUniqueId());
-        if (record != null) {
-            record.setDisconnected(true);
-            record.pauseInnocentCountdown(System.currentTimeMillis());
+        if (record == null) return;
+
+        long now = System.currentTimeMillis();
+        record.setDisconnected(true);
+
+        // Combat logging: logging out while tagged in combat during survival kills the player automatically
+        if (phase == GamePhase.SURVIVAL && record.isAlive() && record.isInCombat(now)) {
+            if (config.isAnnounceDeaths()) {
+                broadcast(Component.text(record.getName() + " logged out in combat and died ("
+                        + record.getRole().getTeamLabel() + ").", NamedTextColor.RED));
+            }
+            eliminatePlayer(record, false, true);
+            return;
+        }
+
+        record.pauseInnocentCountdown(now);
+    }
+
+    private void eliminateDisconnectedPlayers(String stageLabel) {
+        for (PlayerRecord record : getLivingRecords()) {
+            Player online = Bukkit.getPlayer(record.getUuid());
+            if (online == null || !online.isOnline() || record.isDisconnected()) {
+                if (config.isAnnounceDeaths()) {
+                    broadcast(Component.text(record.getName() + " was disconnected when " + stageLabel
+                            + " and died (" + record.getRole().getTeamLabel() + ").", NamedTextColor.RED));
+                }
+                eliminatePlayer(record, false, false);
+                if (!phase.isActive()) return;
+            }
         }
     }
 
@@ -785,6 +839,7 @@ public final class GameManager {
                 testMode ? config.getTestGraceSeconds() : config.getGraceMinutes() * 60L,
                 testMode ? config.getTestKillerCooldownSeconds() : config.getKillerCooldownMinutes() * 60L,
                 testMode ? config.getTestInnocentCountdownSeconds() : config.getInnocentCountdownMinutes() * 60L,
+                config.getCombatTagSeconds(),
                 testMode ? config.getTestMeetingIntervalSeconds() : config.getMeetingIntervalMinutes() * 60L,
                 testMode ? config.getTestDiscussionSeconds() : config.getDiscussionSeconds(),
                 testMode ? config.getTestVoteSeconds() : config.getVoteSeconds(),

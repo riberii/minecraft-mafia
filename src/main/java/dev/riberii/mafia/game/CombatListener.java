@@ -111,6 +111,15 @@ public final class CombatListener implements Listener {
             if (isOtherPlayerAttack && attackerRecord != null) {
                 applyAttackerPenalty(attacker, attackerRecord, victimRecord, true, now);
             }
+            return;
+        }
+
+        // Tag both players in combat for anti-combat-logging (SURVIVAL phase, non-lethal hits too)
+        if (phase == GamePhase.SURVIVAL && isOtherPlayerAttack && attackerRecord != null && attackerRecord.isAlive()
+                && !wouldBeLethal && event.getFinalDamage() > 0.0) {
+            long tagMs = gameManager.getSettings().combatTagSeconds() * 1000L;
+            victimRecord.tagInCombat(now, tagMs);
+            attackerRecord.tagInCombat(now, tagMs);
         }
     }
 
@@ -125,11 +134,27 @@ public final class CombatListener implements Listener {
         if (!hasHarmful) return;
 
         PlayerRecord attackerRecord = gameManager.getRecord(attacker.getUniqueId());
-        if (!CombatRules.isPlayerAttackBlocked(phase, attackerRecord, System.currentTimeMillis())) return;
+        long now = System.currentTimeMillis();
+        if (CombatRules.isPlayerAttackBlocked(phase, attackerRecord, now)) {
+            for (LivingEntity target : event.getAffectedEntities()) {
+                if (target instanceof Player victim && !victim.getUniqueId().equals(attacker.getUniqueId())) {
+                    event.setIntensity(victim, 0.0);
+                }
+            }
+            return;
+        }
 
-        for (LivingEntity target : event.getAffectedEntities()) {
-            if (target instanceof Player victim && !victim.getUniqueId().equals(attacker.getUniqueId())) {
-                event.setIntensity(victim, 0.0);
+        if (phase == GamePhase.SURVIVAL && attackerRecord != null && attackerRecord.isAlive()) {
+            long tagMs = gameManager.getSettings().combatTagSeconds() * 1000L;
+            for (LivingEntity target : event.getAffectedEntities()) {
+                if (target instanceof Player victim && !victim.getUniqueId().equals(attacker.getUniqueId())
+                        && event.getIntensity(victim) > 0.0) {
+                    PlayerRecord victimRecord = gameManager.getRecord(victim.getUniqueId());
+                    if (victimRecord != null && victimRecord.isAlive()) {
+                        victimRecord.tagInCombat(now, tagMs);
+                        attackerRecord.tagInCombat(now, tagMs);
+                    }
+                }
             }
         }
     }
@@ -159,10 +184,25 @@ public final class CombatListener implements Listener {
         if (!hasHarmful) return;
 
         PlayerRecord attackerRecord = gameManager.getRecord(attacker.getUniqueId());
-        if (!CombatRules.isPlayerAttackBlocked(phase, attackerRecord, System.currentTimeMillis())) return;
+        long now = System.currentTimeMillis();
+        if (CombatRules.isPlayerAttackBlocked(phase, attackerRecord, now)) {
+            event.getAffectedEntities().removeIf(target ->
+                    target instanceof Player victim && !victim.getUniqueId().equals(attacker.getUniqueId()));
+            return;
+        }
 
-        event.getAffectedEntities().removeIf(target ->
-                target instanceof Player victim && !victim.getUniqueId().equals(attacker.getUniqueId()));
+        if (phase == GamePhase.SURVIVAL && attackerRecord != null && attackerRecord.isAlive()) {
+            long tagMs = gameManager.getSettings().combatTagSeconds() * 1000L;
+            for (LivingEntity target : event.getAffectedEntities()) {
+                if (target instanceof Player victim && !victim.getUniqueId().equals(attacker.getUniqueId())) {
+                    PlayerRecord victimRecord = gameManager.getRecord(victim.getUniqueId());
+                    if (victimRecord != null && victimRecord.isAlive()) {
+                        victimRecord.tagInCombat(now, tagMs);
+                        attackerRecord.tagInCombat(now, tagMs);
+                    }
+                }
+            }
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGH)

@@ -5,6 +5,7 @@ public record GameSettings(
         long graceSeconds,
         long killerCooldownSeconds,
         long innocentCountdownSeconds,
+        long combatTagSeconds,
         long meetingIntervalSeconds,
         long discussionSeconds,
         long voteSeconds,

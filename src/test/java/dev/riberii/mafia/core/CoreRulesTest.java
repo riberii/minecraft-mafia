@@ -228,4 +228,47 @@ class CoreRulesTest {
         assertTrue(skipWins.electedTarget().isEmpty());
         assertEquals(2, skipWins.skipCount());
     }
+
+    @Test
+    void combatTagTracksExpiryExtensionAndClearsOnDeath() {
+        PlayerRecord p = new PlayerRecord(UUID.randomUUID(), "P", Role.INNOCENT, 0);
+        assertFalse(p.isInCombat(1_000L));
+        assertEquals(0L, p.getRemainingCombatTagMs(1_000L));
+
+        p.tagInCombat(1_000L, 15_000L);
+        assertTrue(p.isInCombat(1_000L));
+        assertTrue(p.isInCombat(15_999L));
+        assertEquals(5_000L, p.getRemainingCombatTagMs(11_000L));
+        assertFalse(p.isInCombat(16_000L));
+
+        // Extending refreshes combat tag forward, never shortens it
+        p.tagInCombat(10_000L, 15_000L);
+        assertEquals(15_000L, p.getRemainingCombatTagMs(10_000L));
+        p.tagInCombat(12_000L, 5_000L);
+        assertEquals(13_000L, p.getRemainingCombatTagMs(12_000L));
+
+        // Death clears combat tag immediately
+        p.markDead(false);
+        assertFalse(p.isInCombat(12_000L));
+        assertEquals(0L, p.getRemainingCombatTagMs(12_000L));
+    }
+
+    @Test
+    void gamePhaseHelpersMatchActiveAndMeetingStates() {
+        assertFalse(GamePhase.IDLE.isActive());
+        assertFalse(GamePhase.ENDED.isActive());
+        assertTrue(GamePhase.GRACE.isActive());
+        assertTrue(GamePhase.SURVIVAL.isActive());
+        assertTrue(GamePhase.DISCUSSION.isActive());
+        assertTrue(GamePhase.VOTE.isActive());
+        assertTrue(GamePhase.TALLY.isActive());
+
+        assertFalse(GamePhase.IDLE.isMeeting());
+        assertFalse(GamePhase.GRACE.isMeeting());
+        assertFalse(GamePhase.SURVIVAL.isMeeting());
+        assertTrue(GamePhase.DISCUSSION.isMeeting());
+        assertTrue(GamePhase.VOTE.isMeeting());
+        assertTrue(GamePhase.TALLY.isMeeting());
+        assertFalse(GamePhase.ENDED.isMeeting());
+    }
 }

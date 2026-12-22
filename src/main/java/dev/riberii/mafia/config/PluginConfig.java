@@ -28,7 +28,7 @@ public final class PluginConfig {
         }
     }
 
-    private static final int CURRENT_CONFIG_VERSION = 2;
+    private static final int CURRENT_CONFIG_VERSION = 3;
 
     private final JavaPlugin plugin;
     private final Map<UUID, String> players = new LinkedHashMap<>();
@@ -46,31 +46,41 @@ public final class PluginConfig {
         if (version >= CURRENT_CONFIG_VERSION) return;
 
         boolean changed = false;
-        // Migrate old default innocent countdown from 10 minutes to 5 minutes
-        if (cfg.isInt("timers.innocent-countdown-minutes") && cfg.getInt("timers.innocent-countdown-minutes") == 10) {
-            cfg.set("timers.innocent-countdown-minutes", 5);
-            plugin.getLogger().info("Migrated config.yml: timers.innocent-countdown-minutes 10 -> 5.");
-            changed = true;
-        } else if (!cfg.contains("timers.innocent-countdown-minutes")) {
-            cfg.set("timers.innocent-countdown-minutes", 5);
-            changed = true;
+        if (version < 2) {
+            // Migrate old default innocent countdown from 10 minutes to 5 minutes
+            if (cfg.isInt("timers.innocent-countdown-minutes") && cfg.getInt("timers.innocent-countdown-minutes") == 10) {
+                cfg.set("timers.innocent-countdown-minutes", 5);
+                plugin.getLogger().info("Migrated config.yml: timers.innocent-countdown-minutes 10 -> 5.");
+                changed = true;
+            } else if (!cfg.contains("timers.innocent-countdown-minutes")) {
+                cfg.set("timers.innocent-countdown-minutes", 5);
+                changed = true;
+            }
+
+            if (!cfg.contains("announce-deaths")) {
+                cfg.set("announce-deaths", false);
+                plugin.getLogger().info("Migrated config.yml: added announce-deaths: false.");
+                changed = true;
+            }
+
+            if (!cfg.contains("abilities.doctor-shields")) {
+                cfg.set("abilities.doctor-shields", 2);
+                changed = true;
+            }
         }
 
-        if (!cfg.contains("announce-deaths")) {
-            cfg.set("announce-deaths", false);
-            plugin.getLogger().info("Migrated config.yml: added announce-deaths: false.");
-            changed = true;
-        }
-
-        if (!cfg.contains("discussion-chat")) {
-            cfg.set("discussion-chat", false);
-            plugin.getLogger().info("Migrated config.yml: added discussion-chat: false.");
-            changed = true;
-        }
-
-        if (!cfg.contains("abilities.doctor-shields")) {
-            cfg.set("abilities.doctor-shields", 2);
-            changed = true;
+        if (version < 3) {
+            // Migrate default discussion-chat to true (allowed during discussion only)
+            if (!cfg.contains("discussion-chat") || !cfg.getBoolean("discussion-chat", true)) {
+                cfg.set("discussion-chat", true);
+                plugin.getLogger().info("Migrated config.yml: set discussion-chat: true (discussion only).");
+                changed = true;
+            }
+            if (!cfg.contains("timers.combat-tag-seconds")) {
+                cfg.set("timers.combat-tag-seconds", 15);
+                plugin.getLogger().info("Migrated config.yml: added timers.combat-tag-seconds: 15.");
+                changed = true;
+            }
         }
 
         cfg.set("config-version", CURRENT_CONFIG_VERSION);
@@ -199,6 +209,15 @@ public final class PluginConfig {
         plugin.saveConfig();
     }
 
+    public int getCombatTagSeconds() {
+        return Math.max(0, config().getInt("timers.combat-tag-seconds", 15));
+    }
+
+    public void setCombatTagSeconds(int seconds) {
+        config().set("timers.combat-tag-seconds", Math.max(0, seconds));
+        plugin.saveConfig();
+    }
+
     public int getMeetingIntervalMinutes() {
         return Math.max(1, config().getInt("timers.meeting-interval-minutes", 60));
     }
@@ -273,7 +292,7 @@ public final class PluginConfig {
     }
 
     public boolean isDiscussionChatEnabled() {
-        return config().getBoolean("discussion-chat", false);
+        return config().getBoolean("discussion-chat", true);
     }
 
     public void setDiscussionChatEnabled(boolean enabled) {

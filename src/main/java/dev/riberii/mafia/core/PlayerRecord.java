@@ -12,6 +12,7 @@ public final class PlayerRecord {
     private long killerCooldownEndMs = 0L;
     private long innocentCountdownEndMs = 0L;
     private long pausedCountdownRemainingMs = 0L;
+    private long combatTagEndMs = 0L;
     private int detectiveRevealsLeft;
     private boolean pendingDeathAnnouncement = false;
     private boolean disconnected = false;
@@ -54,6 +55,7 @@ public final class PlayerRecord {
         this.innocentCountdownEndMs = 0L;
         this.pausedCountdownRemainingMs = 0L;
         this.killerCooldownEndMs = 0L;
+        this.combatTagEndMs = 0L;
         this.pendingDeathAnnouncement = announceAtNextMeeting;
     }
 
@@ -129,6 +131,24 @@ public final class PlayerRecord {
     public void clearCountdown() {
         this.innocentCountdownEndMs = 0L;
         this.pausedCountdownRemainingMs = 0L;
+    }
+
+    public boolean isInCombat(long nowMs) {
+        return isAlive() && nowMs < combatTagEndMs;
+    }
+
+    public long getRemainingCombatTagMs(long nowMs) {
+        return isAlive() ? Math.max(0L, combatTagEndMs - nowMs) : 0L;
+    }
+
+    public void tagInCombat(long nowMs, long durationMs) {
+        if (durationMs > 0 && isAlive()) {
+            this.combatTagEndMs = Math.max(this.combatTagEndMs, nowMs + durationMs);
+        }
+    }
+
+    public void clearCombatTag() {
+        this.combatTagEndMs = 0L;
     }
 
     public int getDetectiveRevealsLeft() {
