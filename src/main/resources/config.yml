@@ -1,0 +1,55 @@
+# Minecraft Mafia (version 2) configuration
+
+roles:
+  killer: 5
+  detective: 2
+  doctor: 1
+
+abilities:
+  detective-reveals: 2
+  doctor-shields: 2
+
+timers:
+  grace-minutes: 10
+  killer-cooldown-minutes: 10
+  innocent-countdown-minutes: 10
+  meeting-interval-minutes: 60
+  discussion-seconds: 180
+  vote-seconds: 45
+
+test-timers:
+  grace-seconds: 15
+  killer-cooldown-seconds: 30
+  innocent-countdown-seconds: 30
+  meeting-interval-seconds: 60
+  discussion-seconds: 30
+  vote-seconds: 20
+
+# "pvp" = block player-vs-player damage only; "all" = block all player damage during grace
+grace-block-mode: pvp
+
+# true = shield pop during a meeting teleports to a safe spot inside the border; false = pop in place
+meeting-shield-pop-teleport: true
+
+border:
+  start: 1000
+  end: 100
+  shrink-minutes: 180
+
+meeting-circle-radius: 5.0
+
+sounds:
+  death:
+    sound: entity.wither.spawn
+    volume: 1.0
+    pitch: 1.0
+  shield-pop:
+    sound: item.totem.use
+    volume: 1.0
+    pitch: 1.0
+
+# Saved spawn / meeting circle center (set with /mafia setspawn)
+spawn: {}
+
+# Persistent player list kept between games (UUID -> last known name)
+players: {}

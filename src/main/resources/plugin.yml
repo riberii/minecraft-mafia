@@ -1,0 +1,27 @@
+name: MinecraftMafia
+version: '${version}'
+main: dev.riberii.mafia.MafiaPlugin
+api-version: '26.3'
+softdepend: [voicechat]
+description: Hardcore survival SMP Mafia plugin
+author: riberii
+
+commands:
+  mafia:
+    description: Manage Minecraft Mafia games and settings
+    usage: /mafia <add|remove|list|role|cooldown|countdown|grace|shieldpop|meeting|border|setspawn|start|skip|stop>
+    permission: mafia.admin
+  vote:
+    description: Open or reopen the anonymous meeting vote menu
+    usage: /vote
+  shield:
+    description: Open the doctor shield menu (living doctor only)
+    usage: /shield
+  vitals:
+    description: Open the doctor vital signs screen (living doctor only)
+    usage: /vitals
+
+permissions:
+  mafia.admin:
+    description: Allows managing Mafia games, player list, and settings
+    default: op
