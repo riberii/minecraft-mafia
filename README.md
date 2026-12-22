@@ -52,27 +52,32 @@ See [MODERATOR_GUIDE.md](MODERATOR_GUIDE.md) for the complete setup walkthrough 
 
 ### Moderator Commands (`/mafia`, permission `mafia.admin`)
 
+Every single `config.yml` setting is adjustable via command (see [MODERATOR_GUIDE.md](MODERATOR_GUIDE.md) for the complete handbook).
+
 | Command | Description | Default |
 |---|---|---|
-| `/mafia add <player>` | Add a player to the persistent player list | — |
-| `/mafia remove <player>` | Remove a player from the player list | — |
-| `/mafia list` | View players, role counts, timers, and flags | — |
+| `/mafia add <player>` / `addall` | Add one player or all online players to the list | — |
+| `/mafia remove <player>` / `clearplayers` | Remove one player or clear the list | — |
+| `/mafia list [test]` | View players and all settings (`test` for test timers) | — |
 | `/mafia role <killer\|detective\|doctor> <count>` | Set role count | `5 / 2 / 1` |
-| `/mafia cooldown <minutes>` | Killer cooldown duration | `10` |
-| `/mafia countdown <minutes>` | Innocent-vs-innocent death countdown | `5` |
+| `/mafia reveals <count>` / `shields <count>` | Set detective reveals / doctor shields | `2 / 2` |
+| `/mafia grace <pvp\|all>` / `grace time <min>` | Grace mode / grace duration (`0` disables) | `pvp` / `10` |
+| `/mafia cooldown <minutes>` | Killer cooldown duration (`0` disables) | `10` |
+| `/mafia countdown <minutes>` | Innocent-vs-innocent countdown (`0` disables) | `5` |
 | `/mafia combattag <seconds>` | Combat-log tag duration (`0` disables) | `15` |
-| `/mafia grace <pvp\|all>` | Grace period blocks PvP only or all damage | `pvp` |
+| `/mafia meeting <minutes\|now>` | Meeting interval or call a meeting now | `60` |
+| `/mafia discussion <seconds>` / `votetime <seconds>` | Discussion / voting durations | `180 / 45` |
+| `/mafia testtimer <grace\|cooldown\|countdown\|meeting\|discussion\|vote> <sec>` | Customize test-mode timers | `15/30/30/60/30/20` |
 | `/mafia shieldpop <teleport\|stay>` | Meeting countdown shield pop behavior | `teleport` |
 | `/mafia announce <on\|off>` | Public death/role announcements | `off` |
 | `/mafia chat <on\|off>` | Living text chat during discussion only | `on` |
-| `/mafia meeting <minutes>` | Interval between meetings | `60` |
-| `/mafia meeting now` | Call a meeting immediately | — |
-| `/mafia border <start> <end> <minutes>` | World border shrink settings | `1000 100 180` |
-| `/mafia setspawn` | Save spawn & meeting circle center | World spawn |
-| `/mafia start` | Start a game (any player count, normal timers) | — |
-| `/mafia start test` | Start a test game (any player count, short timers) | — |
-| `/mafia skip` | Advance to the next phase | — |
-| `/mafia stop` | Stop the game and restore server state | — |
+| `/mafia border <start> <end> <minutes>` | Set border shrink (or `border <start\|end\|minutes> <val>`) | `1000 100 180` |
+| `/mafia circleradius <blocks>` | Meeting teleport circle radius | `5.0` |
+| `/mafia sound <death\|shieldpop> <sound\|volume\|pitch\|test> [val]` | Configure or preview global sounds | wither / totem |
+| `/mafia setspawn` / `clearspawn` | Set custom spawn or reset to world default | World spawn |
+| `/mafia reload` | Reload `config.yml` from disk | — |
+| `/mafia start [test]` | Start a game (any player count; `test` uses short timers) | — |
+| `/mafia skip` / `stop` | Advance phase / stop game and restore state | — |
 
 ### Player Commands
 

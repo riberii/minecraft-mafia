@@ -73,23 +73,16 @@ Detective, doctor and innocent all count as innocents. Counts are set by command
 - `/msg`, `/me`, `/teammsg` and similar blocked for players.
 
 ## Commands (moderators only)
-| Command | Effect |
+Every setting in `config.yml` is adjustable by command (see [MODERATOR_GUIDE.md](MODERATOR_GUIDE.md) for the complete list):
+
+| Group | Commands |
 |---|---|
-| `/mafia add`, `remove`, `list` | Manage the player list and view settings |
-| `/mafia role <killer/detective/doctor> <count>` | Set role counts |
-| `/mafia cooldown <minutes>` | Killer cooldown (default `10`) |
-| `/mafia countdown <minutes>` | Innocent-vs-innocent countdown (default `5`) |
-| `/mafia combattag <seconds>` | Anti-combat-log tag duration (default `15`; `0` disables) |
-| `/mafia grace <pvp/all>` | Grace period damage blocking (default `pvp`) |
-| `/mafia shieldpop <teleport/stay>` | Meeting countdown shield pop behavior (default `teleport`) |
-| `/mafia announce <on/off>` | Death/role announcements (default `off`) |
-| `/mafia chat <on/off>` | Living text chat during discussion only (default `on`) |
-| `/mafia meeting <minutes>` | Time between meetings (default `60`) |
-| `/mafia meeting now` | Call a meeting immediately |
-| `/mafia border <start> <end> <minutes>` | Border settings (default `1000 100 180`) |
-| `/mafia setspawn` | Set the spawn and meeting circle |
-| `/mafia start`, `start test` | Start a game with any player count (`test`: short timers) |
-| `/mafia skip`, `stop` | End the current phase, or end the game |
+| Player list | `/mafia add <player>`, `addall`, `remove <player>`, `clearplayers`, `list [test]` |
+| Roles & abilities | `/mafia role <killer/detective/doctor> <count>`, `reveals <count>`, `shields <count>` |
+| Timers | `/mafia grace time <min>`, `cooldown <min>`, `countdown <min>`, `combattag <sec>`, `meeting <min>`, `discussion <sec>`, `votetime <sec>`, `testtimer <key> <sec>` |
+| Toggles | `/mafia grace <pvp/all>`, `shieldpop <teleport/stay>`, `announce <on/off>`, `chat <on/off>` |
+| World & sounds | `/mafia border <start> <end> <min>`, `border <start/end/minutes> <val>`, `circleradius <blocks>`, `setspawn`, `clearspawn`, `sound <death/shieldpop> <sound/volume/pitch/test> [val]` |
+| Control | `/mafia reload`, `meeting now`, `start [test]`, `skip`, `stop` |
 
 All timers, counts, border, announcement, chat, combat tag, and sound settings are saved in `config.yml`.
 

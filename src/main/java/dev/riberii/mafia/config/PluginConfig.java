@@ -139,6 +139,24 @@ public final class PluginConfig {
         return removed;
     }
 
+    public int addPlayers(Map<UUID, String> batch) {
+        int added = 0;
+        for (Map.Entry<UUID, String> entry : batch.entrySet()) {
+            if (players.put(entry.getKey(), entry.getValue()) == null) {
+                added++;
+            }
+        }
+        save();
+        return added;
+    }
+
+    public int clearPlayers() {
+        int count = players.size();
+        players.clear();
+        save();
+        return count;
+    }
+
     public UUID findPlayerUuidByName(String name) {
         for (Map.Entry<UUID, String> entry : players.entrySet()) {
             if (entry.getValue().equalsIgnoreCase(name)) {
@@ -181,14 +199,29 @@ public final class PluginConfig {
         return Math.max(0, config().getInt("abilities.detective-reveals", 2));
     }
 
+    public void setDetectiveReveals(int count) {
+        config().set("abilities.detective-reveals", Math.max(0, count));
+        plugin.saveConfig();
+    }
+
     public int getDoctorShields() {
         return Math.max(0, config().getInt("abilities.doctor-shields", 2));
+    }
+
+    public void setDoctorShields(int count) {
+        config().set("abilities.doctor-shields", Math.max(0, count));
+        plugin.saveConfig();
     }
 
     // --- Timers (normal) ---
 
     public int getGraceMinutes() {
         return Math.max(0, config().getInt("timers.grace-minutes", 10));
+    }
+
+    public void setGraceMinutes(int minutes) {
+        config().set("timers.grace-minutes", Math.max(0, minutes));
+        plugin.saveConfig();
     }
 
     public int getKillerCooldownMinutes() {
@@ -231,8 +264,18 @@ public final class PluginConfig {
         return Math.max(5, config().getInt("timers.discussion-seconds", 180));
     }
 
+    public void setDiscussionSeconds(int seconds) {
+        config().set("timers.discussion-seconds", Math.max(5, seconds));
+        plugin.saveConfig();
+    }
+
     public int getVoteSeconds() {
         return Math.max(5, config().getInt("timers.vote-seconds", 45));
+    }
+
+    public void setVoteSeconds(int seconds) {
+        config().set("timers.vote-seconds", Math.max(5, seconds));
+        plugin.saveConfig();
     }
 
     // --- Test Timers ---
@@ -241,24 +284,54 @@ public final class PluginConfig {
         return Math.max(0, config().getInt("test-timers.grace-seconds", 15));
     }
 
+    public void setTestGraceSeconds(int seconds) {
+        config().set("test-timers.grace-seconds", Math.max(0, seconds));
+        plugin.saveConfig();
+    }
+
     public int getTestKillerCooldownSeconds() {
         return Math.max(0, config().getInt("test-timers.killer-cooldown-seconds", 30));
+    }
+
+    public void setTestKillerCooldownSeconds(int seconds) {
+        config().set("test-timers.killer-cooldown-seconds", Math.max(0, seconds));
+        plugin.saveConfig();
     }
 
     public int getTestInnocentCountdownSeconds() {
         return Math.max(0, config().getInt("test-timers.innocent-countdown-seconds", 30));
     }
 
+    public void setTestInnocentCountdownSeconds(int seconds) {
+        config().set("test-timers.innocent-countdown-seconds", Math.max(0, seconds));
+        plugin.saveConfig();
+    }
+
     public int getTestMeetingIntervalSeconds() {
         return Math.max(5, config().getInt("test-timers.meeting-interval-seconds", 60));
+    }
+
+    public void setTestMeetingIntervalSeconds(int seconds) {
+        config().set("test-timers.meeting-interval-seconds", Math.max(5, seconds));
+        plugin.saveConfig();
     }
 
     public int getTestDiscussionSeconds() {
         return Math.max(5, config().getInt("test-timers.discussion-seconds", 30));
     }
 
+    public void setTestDiscussionSeconds(int seconds) {
+        config().set("test-timers.discussion-seconds", Math.max(5, seconds));
+        plugin.saveConfig();
+    }
+
     public int getTestVoteSeconds() {
         return Math.max(5, config().getInt("test-timers.vote-seconds", 20));
+    }
+
+    public void setTestVoteSeconds(int seconds) {
+        config().set("test-timers.vote-seconds", Math.max(5, seconds));
+        plugin.saveConfig();
     }
 
     // --- Grace & Meeting Shield Pop ---
@@ -315,14 +388,34 @@ public final class PluginConfig {
     }
 
     public void setBorder(double start, double end, int shrinkMinutes) {
-        config().set("border.start", start);
-        config().set("border.end", end);
-        config().set("border.shrink-minutes", shrinkMinutes);
+        config().set("border.start", Math.max(10.0, start));
+        config().set("border.end", Math.max(10.0, end));
+        config().set("border.shrink-minutes", Math.max(1, shrinkMinutes));
+        plugin.saveConfig();
+    }
+
+    public void setBorderStart(double start) {
+        config().set("border.start", Math.max(10.0, start));
+        plugin.saveConfig();
+    }
+
+    public void setBorderEnd(double end) {
+        config().set("border.end", Math.max(10.0, end));
+        plugin.saveConfig();
+    }
+
+    public void setBorderShrinkMinutes(int minutes) {
+        config().set("border.shrink-minutes", Math.max(1, minutes));
         plugin.saveConfig();
     }
 
     public double getMeetingCircleRadius() {
         return Math.max(1.0, config().getDouble("meeting-circle-radius", 5.0));
+    }
+
+    public void setMeetingCircleRadius(double radius) {
+        config().set("meeting-circle-radius", Math.max(1.0, radius));
+        plugin.saveConfig();
     }
 
     // --- Sounds ---
@@ -331,24 +424,54 @@ public final class PluginConfig {
         return config().getString("sounds.death.sound", "entity.wither.spawn");
     }
 
+    public void setDeathSound(String soundKey) {
+        config().set("sounds.death.sound", soundKey);
+        plugin.saveConfig();
+    }
+
     public float getDeathSoundVolume() {
         return (float) config().getDouble("sounds.death.volume", 1.0);
+    }
+
+    public void setDeathSoundVolume(double volume) {
+        config().set("sounds.death.volume", Math.max(0.0, volume));
+        plugin.saveConfig();
     }
 
     public float getDeathSoundPitch() {
         return (float) config().getDouble("sounds.death.pitch", 1.0);
     }
 
+    public void setDeathSoundPitch(double pitch) {
+        config().set("sounds.death.pitch", Math.max(0.1, Math.min(2.0, pitch)));
+        plugin.saveConfig();
+    }
+
     public String getShieldPopSound() {
         return config().getString("sounds.shield-pop.sound", "item.totem.use");
+    }
+
+    public void setShieldPopSound(String soundKey) {
+        config().set("sounds.shield-pop.sound", soundKey);
+        plugin.saveConfig();
     }
 
     public float getShieldPopSoundVolume() {
         return (float) config().getDouble("sounds.shield-pop.volume", 1.0);
     }
 
+    public void setShieldPopSoundVolume(double volume) {
+        config().set("sounds.shield-pop.volume", Math.max(0.0, volume));
+        plugin.saveConfig();
+    }
+
     public float getShieldPopSoundPitch() {
         return (float) config().getDouble("sounds.shield-pop.pitch", 1.0);
+    }
+
+    public void setShieldPopSoundPitch(double pitch) {
+        config().set("sounds.shield-pop.pitch", Math.max(0.1, Math.min(2.0, pitch)));
+        plugin.saveConfig();
     }
 
     // --- Spawn / Meeting Circle ---
@@ -385,6 +508,11 @@ public final class PluginConfig {
         config().set("spawn.z", location.getZ());
         config().set("spawn.yaw", location.getYaw());
         config().set("spawn.pitch", location.getPitch());
+        plugin.saveConfig();
+    }
+
+    public void clearSpawnLocation() {
+        config().set("spawn", null);
         plugin.saveConfig();
     }
 }

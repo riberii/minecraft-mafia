@@ -9,7 +9,7 @@ author: riberii
 commands:
   mafia:
     description: Manage Minecraft Mafia games and settings
-    usage: /mafia <add|remove|list|role|cooldown|countdown|combattag|grace|shieldpop|announce|chat|meeting|border|setspawn|start|skip|stop>
+    usage: /mafia <add|addall|remove|clearplayers|list|role|reveals|shields|cooldown|countdown|combattag|grace|meeting|discussion|votetime|testtimer|shieldpop|announce|chat|border|circleradius|sound|setspawn|clearspawn|reload|start|skip|stop>
     permission: mafia.admin
   vote:
     description: Open or reopen the anonymous meeting vote menu

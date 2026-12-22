@@ -1,7 +1,9 @@
-# Minecraft Mafia — Moderator Guide
+# Minecraft Mafia — Moderator Guide (Complete Handbook)
 
-This plugin runs a hardcore survival SMP Mafia game on **Paper 26.3** (Java 25).  
+This plugin runs a hardcore survival SMP Mafia game on **Paper 26.3** (**Java 25**).  
 It does **not** reset worlds—create a fresh survival world for each game.
+
+**Every single setting in `config.yml` can be viewed, adjusted, and saved in-game via `/mafia ...` commands.** You never have to edit `config.yml` manually.
 
 ---
 
@@ -17,35 +19,92 @@ It does **not** reset worlds—create a fresh survival world for each game.
 
 ---
 
-## 2. Moderator Commands (`/mafia ...`, requires `mafia.admin`)
+## 2. Complete Moderator Command Reference (`/mafia ...`, requires `mafia.admin`)
 
-Run these in-game or from console (except `/mafia setspawn`, which must be run in-game):
+All commands work both in-game and from the server console (except `/mafia setspawn` and sound audio playback on `/mafia sound ... test`, which need an in-game player). Full tab completion is built in.
 
+### Player List
 | Command | Description | Default |
 |---|---|---|
-| `/mafia setspawn` | Saves your current spot as spawn and the meeting circle center. | World spawn |
-| `/mafia add <player>` | Adds a player to the persistent player list (kept between games). | — |
+| `/mafia add <player>` | Adds a player (online or previously joined) to the persistent player list. | — |
+| `/mafia addall` | Adds every currently online player to the player list at once. | — |
 | `/mafia remove <player>` | Removes a player from the player list. | — |
-| `/mafia list` | Shows listed players, role counts, timers, combat tag, border, chat/announce flags, and spawn status. | — |
+| `/mafia clearplayers` | Clears the entire player list. | — |
+| `/mafia list` | Shows listed players, role counts, abilities, timers, border, spawn, flags, and sounds. | — |
+| `/mafia list test` | Shows all test-mode timer values (in seconds). | — |
+
+### Roles & Abilities
+| Command | Description | Default |
+|---|---|---|
 | `/mafia role killer <count>` | Sets number of killers. | `5` |
 | `/mafia role detective <count>` | Sets number of detectives. | `2` |
-| `/mafia role doctor <count>` | Sets number of doctors (2 independent shields each). Everyone else is an Innocent. | `1` |
-| `/mafia cooldown <minutes>` | Killer cooldown after a kill or shield pop. | `10` |
-| `/mafia countdown <minutes>` | Innocent-vs-innocent death countdown. | `5` |
-| `/mafia combattag <seconds>` | Combat-log tag duration during survival (`0` disables). | `15` |
-| `/mafia grace <pvp\|all>` | Grace period blocks player-traceable damage only (`pvp`) or all damage (`all`). | `pvp` |
-| `/mafia shieldpop <teleport\|stay>` | Countdown shield pop during a meeting teleports inside border (`teleport`) or pops in place (`stay`). | `teleport` |
-| `/mafia announce <on\|off>` | Public death/role announcements for all causes. | `off` |
-| `/mafia chat <on\|off>` | Living player text chat during **discussion only** (off in grace, survival, vote). | `on` |
-| `/mafia meeting <minutes>` | Minutes between meetings. | `60` |
-| `/mafia meeting now` | Immediately calls a meeting during grace or survival. | — |
-| `/mafia border <start> <end> <minutes>` | Starting width, ending width, and shrink duration. | `1000 100 180` |
-| `/mafia start` | Starts a normal game (any player count, standard timers). | — |
-| `/mafia start test` | Starts a test game (any player count, short timers from `config.yml`). | — |
-| `/mafia skip` | Advances to the next phase (`GRACE` → `SURVIVAL` → `DISCUSSION` → `VOTE` → `TALLY`). | — |
-| `/mafia stop` | Stops the game and restores nametags, tab list, gamerules, border, voice groups, BossBars, and detective displays. | — |
+| `/mafia role doctor <count>` | Sets number of doctors. Everyone else is an Innocent. | `1` |
+| `/mafia reveals <count>` | Sets Detective Notebook reveals per game. | `2` |
+| `/mafia shields <count>` | Sets independent shields per doctor per game. | `2` |
 
-**Start validation:** A game refuses to start if:
+### Normal Timers & Combat Rules
+| Command | Description | Default |
+|---|---|---|
+| `/mafia grace <pvp\|all>` | Grace period blocks player-traceable damage only (`pvp`) or all damage (`all`). | `pvp` |
+| `/mafia grace time <minutes>` | Grace period duration (`0` disables grace). | `10` |
+| `/mafia cooldown <minutes>` | Killer cooldown after a kill or shield pop (`0` disables). | `10` |
+| `/mafia countdown <minutes>` | Innocent-vs-innocent death countdown (`0` disables). | `5` |
+| `/mafia combattag <seconds>` | Anti-combat-log tag duration during survival (`0` disables). | `15` |
+| `/mafia meeting <minutes>` | Minutes between meetings (min `1`). | `60` |
+| `/mafia discussion <seconds>` | Meeting discussion length (min `5`). | `180` |
+| `/mafia votetime <seconds>` | Meeting voting length (min `5`). | `45` |
+
+### Test-Mode Timers (`/mafia start test`)
+| Command | Description | Default |
+|---|---|---|
+| `/mafia testtimer grace <seconds>` | Test grace period duration (`0` disables). | `15` |
+| `/mafia testtimer cooldown <seconds>` | Test killer cooldown duration (`0` disables). | `30` |
+| `/mafia testtimer countdown <seconds>` | Test innocent-vs-innocent countdown (`0` disables). | `30` |
+| `/mafia testtimer meeting <seconds>` | Test interval between meetings (min `5`). | `60` |
+| `/mafia testtimer discussion <seconds>` | Test discussion duration (min `5`). | `30` |
+| `/mafia testtimer vote <seconds>` | Test voting duration (min `5`). | `20` |
+
+### Gameplay Toggles
+| Command | Description | Default |
+|---|---|---|
+| `/mafia shieldpop <teleport\|stay>` | Countdown shield pop during a meeting teleports inside border (`teleport`) or pops in place (`stay`). | `teleport` |
+| `/mafia announce <on\|off>` | Public death/role announcements for all causes (natural, murder, countdown, vote-out, combat-log, disconnect). | `off` |
+| `/mafia chat <on\|off>` | Living player text chat during **discussion only** (always off during grace, survival, and vote). | `on` |
+
+### World Border, Spawn & Meeting Circle
+| Command | Description | Default |
+|---|---|---|
+| `/mafia border <start> <end> <minutes>` | Sets starting width, ending width, and shrink duration together. | `1000 100 180` |
+| `/mafia border start <blocks>` | Updates only the starting border width (min `10`). | `1000` |
+| `/mafia border end <blocks>` | Updates only the ending border width (min `10`). | `100` |
+| `/mafia border minutes <minutes>` | Updates only the shrink duration (min `1`). | `180` |
+| `/mafia circleradius <blocks>` | Sets meeting teleport circle radius around spawn (min `1.0`). | `5.0` |
+| `/mafia setspawn` | Saves your current spot as spawn and meeting circle center (in-game only). | World spawn |
+| `/mafia clearspawn` | Clears custom spawn so games revert to the world default spawn. | — |
+
+### Global Sounds
+| Command | Description | Default |
+|---|---|---|
+| `/mafia sound death sound <key>` | Sound key played globally on every death. | `entity.wither.spawn` |
+| `/mafia sound death volume <vol>` | Death sound volume (`>= 0.0`). | `1.0` |
+| `/mafia sound death pitch <pitch>` | Death sound pitch (`0.1` to `2.0`). | `1.0` |
+| `/mafia sound death test` | Previews the current death sound for you. | — |
+| `/mafia sound shieldpop sound <key>` | Sound key played globally on every shield pop. | `item.totem.use` |
+| `/mafia sound shieldpop volume <vol>` | Shield pop sound volume (`>= 0.0`). | `1.0` |
+| `/mafia sound shieldpop pitch <pitch>` | Shield pop sound pitch (`0.1` to `2.0`). | `1.0` |
+| `/mafia sound shieldpop test` | Previews the current shield pop sound for you. | — |
+
+### Config & Game Control
+| Command | Description |
+|---|---|
+| `/mafia reload` | Reloads `config.yml` from disk (if you ever edited it manually). |
+| `/mafia start` | Starts a normal game (any player count, standard timers). |
+| `/mafia start test` | Starts a test game (any player count, short timers from `test-timers`). |
+| `/mafia meeting now` | Immediately calls a meeting during `GRACE` or `SURVIVAL`. |
+| `/mafia skip` | Advances to the next phase (`GRACE` → `SURVIVAL` → `DISCUSSION` → `VOTE` → `TALLY`). |
+| `/mafia stop` | Stops the game and restores nametags, tab list, gamerules, border, voice groups, BossBars, and detective displays. |
+
+**Start validation:** A game refuses to start only if:
 - `0` online listed players.
 - `killer + detective + doctor > player count`.
 - `killer >= player count / 2`.
@@ -88,19 +147,20 @@ An on-screen **BossBar timer** is shown to all players during every active phase
 
 - **Killers:** Normal survival combat. Killers receive **no message** after any kill or shield pop. During grace or killer cooldown, **all** player-traceable damage (melee, projectiles, TNT, potion splashes, area effect clouds, evoker fangs, tameable pets) against any player is cancelled—not just the final blow.
 - **Innocents:** Killing another innocent (or popping their shield with a lethal blow) starts a 5-minute on-screen BossBar countdown (adjustable with `/mafia countdown`). Killing a killer has no penalty.
-- **Anti-combat-logging:** During survival, any non-cancelled player-vs-player damage (including projectiles, TNT, harmful potions/clouds, fangs, pets) tags both players in combat for 15 seconds (configurable via `/mafia combattag <seconds>`, action bar warning shown). Logging out while combat-tagged kills the player automatically (drops items, spawns head, plays global death sound). Logging out while not in combat is safe.
+- **Anti-combat-logging:** During survival, any non-cancelled player-vs-player damage (including projectiles, TNT, harmful potions/clouds, fangs, pets) tags both players in combat for 15 seconds (adjustable via `/mafia combattag <seconds>`, action bar warning shown). Logging out while combat-tagged kills the player automatically (drops items, spawns head, plays global death sound). Logging out while not in combat is safe.
 - **Disconnects & Meetings:**
   - If a player disconnects while **not** in combat and rejoins before the next meeting starts, they keep their role and state, and any active innocent countdown pauses while offline and resumes on rejoin.
   - Any player still disconnected when **discussion starts, voting starts, or voting ends** dies automatically (preventing glitches and stuck rounds).
-- **Detectives:** Start with a writable **Detective Notebook** placed in the **main inventory (slots 9–35)** rather than the hotbar so it isn't accidentally shown when the game starts. Has 2 reveals per game: right-click a living player with the book to display their exact role above their head—visible **only** to that detective while the target is alive.
-- **Doctors:** Each doctor has 2 independent shields. Protected players are **not** notified when shielded, unshielded, or when the doctor dies—they only find out if the shield actually saves them. Shields protect against lethal damage and countdown deaths, teleporting the victim to a safe spot inside the border with a global totem sound and permanently consuming that shield. Shields do **not** block vote-outs, and disappear silently if the owning doctor dies.
-- **Deaths & Announcements:** Death announcements are **off by default** for every cause (natural, murder, countdown, vote-out, combat-log, disconnect). Neither `killer` nor `innocent` is revealed publicly unless `/mafia announce on` is set. The global wither spawn death sound, meeting vote counts, and the doctor's `/vitals` screen remain active.
-- **Meetings:** Living players teleport to a circle around spawn, no damage or hunger loss occurs, and survivors return to their previous positions (clamped inside the border).
-- **Global sounds:** Wither spawn plays on every death; totem pop plays on every shield pop, at equal volume for everyone (customizable in `config.yml`).
+- **Detectives:** Start with a writable **Detective Notebook** placed in the **main inventory (slots 9–35)** rather than the hotbar so it isn't accidentally shown when the game starts. Right-click a living player with the book to display their exact role above their head—visible **only** to that detective while the target is alive.
+- **Doctors:** Each doctor has independent shields (default `2`). Protected players are **not** notified when shielded, unshielded, or when the doctor dies—they only find out if the shield actually saves them. Shields protect against lethal damage and countdown deaths, teleporting the victim to a safe spot inside the border with a global totem sound and permanently consuming that shield. Shields do **not** block vote-outs, and disappear silently if the owning doctor dies.
+- **Deaths & Announcements:** Death announcements are **off by default** for every cause (natural, murder, countdown, vote-out, combat-log, disconnect). Neither `killer` nor `innocent` is revealed publicly unless `/mafia announce on` is set. The global death sound, meeting vote counts, and the doctor's `/vitals` screen remain active.
+- **Meetings:** Living players teleport to a circle around spawn (radius adjustable via `/mafia circleradius`), no damage or hunger loss occurs, and survivors return to their previous positions (clamped inside the border).
 
 ---
 
-## 6. Configuration (`plugins/MinecraftMafia/config.yml`)
+## 6. Default `config.yml`
+
+Every value below maps directly to one of the `/mafia` commands above:
 
 ```yaml
 config-version: 3
