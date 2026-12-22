@@ -467,15 +467,9 @@ public final class GameManager {
         record.markDead(announceAtNextMeeting);
         spectators.add(record.getUuid());
 
-        // Clear shields if a doctor dies
+        // Clear shields if a doctor dies (silently — players aren't told about shield status until saved)
         if (record.getRole() == Role.DOCTOR) {
-            Set<UUID> lostShields = shields.onDoctorDied(record.getUuid());
-            for (UUID targetUuid : lostShields) {
-                Player target = Bukkit.getPlayer(targetUuid);
-                if (target != null && target.isOnline()) {
-                    target.sendMessage(Component.text("Your protective shield vanished because the doctor died.", NamedTextColor.RED));
-                }
-            }
+            shields.onDoctorDied(record.getUuid());
         } else {
             shields.popShield(record.getUuid());
         }

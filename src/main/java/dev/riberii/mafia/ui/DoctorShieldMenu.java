@@ -152,10 +152,6 @@ public final class DoctorShieldMenu implements CommandExecutor, Listener {
                 case PLACED -> {
                     doctor.closeInventory();
                     doctor.sendMessage(Component.text("You placed a shield on " + targetRec.getName() + ".", NamedTextColor.GREEN));
-                    Player target = Bukkit.getPlayer(clickedUuid);
-                    if (target != null && target.isOnline()) {
-                        target.sendMessage(Component.text("A doctor has placed a protective shield on you.", NamedTextColor.AQUA));
-                    }
                 }
                 case NEED_MOVE_CHOICE -> openMoveMenu(doctor, clickedUuid);
                 case ALREADY_SHIELDED -> doctor.sendMessage(Component.text("That player cannot be shielded right now.", NamedTextColor.YELLOW));
@@ -175,14 +171,6 @@ public final class DoctorShieldMenu implements CommandExecutor, Listener {
             if (res == ShieldRules.PlaceResult.PLACED && toRec != null) {
                 doctor.sendMessage(Component.text("Moved shield from " + (fromRec != null ? fromRec.getName() : "player")
                         + " to " + toRec.getName() + ".", NamedTextColor.GREEN));
-                Player oldTarget = Bukkit.getPlayer(clickedUuid);
-                if (oldTarget != null && oldTarget.isOnline()) {
-                    oldTarget.sendMessage(Component.text("Your protective shield has been moved away.", NamedTextColor.YELLOW));
-                }
-                Player newTarget = Bukkit.getPlayer(moveHolder.newTargetUuid);
-                if (newTarget != null && newTarget.isOnline()) {
-                    newTarget.sendMessage(Component.text("A doctor has placed a protective shield on you.", NamedTextColor.AQUA));
-                }
             } else {
                 doctor.sendMessage(Component.text("Could not move shield.", NamedTextColor.RED));
             }

@@ -32,7 +32,7 @@ Detective, doctor and innocent all count as innocents. Counts are set by command
 ## Doctor
 - The doctor opens a GUI (`/shield`) to put a shield on a player. With both shields in use, the GUI asks which one to move. Esc cancels.
 - Each doctor has 2 independent shields.
-- The protected player is told. Nobody else can see the shield. Killers can be protected.
+- Protected players are **not** notified when a shield is placed, moved, or lost because the doctor died. Nobody else can see the shield. They only find out when the shield actually saves them from dying. Killers can be protected.
 - When a protected player would die, they are teleported to a safe spot inside the border with a totem pop (configurable during meetings via `/mafia shieldpop <teleport|stay>`), and that shield is gone for good. This includes death by countdown.
 - One shield per player. The doctor cannot shield themselves.
 - If the doctor dies, their shields disappear.
