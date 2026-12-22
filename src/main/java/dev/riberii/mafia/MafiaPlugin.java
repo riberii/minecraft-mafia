@@ -12,6 +12,8 @@ import dev.riberii.mafia.ui.DoctorShieldMenu;
 import dev.riberii.mafia.ui.ScoreboardAndTabManager;
 import dev.riberii.mafia.ui.VitalSignsMenu;
 import dev.riberii.mafia.ui.VoteMenu;
+import dev.riberii.mafia.voice.SimpleVoiceChatBridge;
+import dev.riberii.mafia.voice.VoiceBridge;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -24,6 +26,7 @@ public final class MafiaPlugin extends JavaPlugin implements Listener {
 
     private PluginConfig pluginConfig;
     private GameManager gameManager;
+    private VoiceBridge voiceBridge = VoiceBridge.noop();
 
     @Override
     public void onEnable() {
@@ -73,6 +76,13 @@ public final class MafiaPlugin extends JavaPlugin implements Listener {
         if (voteCmd != null) voteCmd.setExecutor(voteMenu);
 
         boolean hasVoiceChat = pm.isPluginEnabled("voicechat");
+        if (hasVoiceChat) {
+            this.voiceBridge = new SimpleVoiceChatBridge(this, gameManager);
+        } else {
+            this.voiceBridge = VoiceBridge.noop();
+        }
+        gameManager.addHook(voiceBridge);
+
         getLogger().info("MinecraftMafia enabled (Simple Voice Chat detected: " + hasVoiceChat + ").");
     }
 
@@ -80,6 +90,9 @@ public final class MafiaPlugin extends JavaPlugin implements Listener {
     public void onDisable() {
         if (gameManager != null) {
             gameManager.shutdown();
+        }
+        if (voiceBridge != null) {
+            voiceBridge.shutdown();
         }
         getLogger().info("MinecraftMafia disabled.");
     }
