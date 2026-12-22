@@ -24,10 +24,10 @@ public record GameSettings(
         boolean discussionChat
 ) {
     public int minPlayers() {
-        return testMode ? 3 : 25;
+        return 1;
     }
 
     public int maxPlayers() {
-        return testMode ? Integer.MAX_VALUE : 30;
+        return Integer.MAX_VALUE;
     }
 }

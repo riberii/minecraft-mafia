@@ -4,7 +4,7 @@ Dec 22, 2026. This file is the source of truth and replaces every earlier versio
 
 ## Target
 - One Paper plugin (.jar) for Paper 26.3, Java 25, Gradle with wrapper.
-- 25–30 players plus any number of spectators.
+- Any number of players (recommended 25–30) plus any number of spectators.
 - A normal vanilla survival world. No custom map.
 - Voice chat uses Simple Voice Chat. The game must still run without it (moderators mute in Discord).
 
@@ -88,7 +88,7 @@ Detective, doctor and innocent all count as innocents. Counts are set by command
 | `/mafia meeting now` | Call a meeting immediately |
 | `/mafia border <start> <end> <minutes>` | Border settings (default `1000 100 180`) |
 | `/mafia setspawn` | Set the spawn and meeting circle |
-| `/mafia start`, `start test` | Start a game (test: 3 or more players, short timers) |
+| `/mafia start`, `start test` | Start a game with any player count (`test`: short timers) |
 | `/mafia skip`, `stop` | End the current phase, or end the game |
 
 All timers, counts, border, announcement, chat, combat tag, and sound settings are saved in `config.yml`.

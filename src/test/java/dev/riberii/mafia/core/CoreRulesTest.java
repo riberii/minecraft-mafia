@@ -14,14 +14,15 @@ import static org.junit.jupiter.api.Assertions.*;
 class CoreRulesTest {
 
     @Test
-    void roleValidationRefusesTooFewOrTooManyKillersOrSpecials() {
-        assertFalse(RoleAllocator.validate(2, 0, 0, 0, 3, 30).valid());
-        assertFalse(RoleAllocator.validate(31, 5, 2, 1, 25, 30).valid());
-        assertFalse(RoleAllocator.validate(6, 3, 0, 0, 3, 30).valid()); // killers == half
-        assertFalse(RoleAllocator.validate(6, 4, 0, 0, 3, 30).valid()); // killers > half
-        assertFalse(RoleAllocator.validate(5, 2, 2, 2, 3, 30).valid()); // specials > players
-        assertTrue(RoleAllocator.validate(25, 5, 2, 1, 25, 30).valid());
-        assertTrue(RoleAllocator.validate(3, 1, 1, 1, 3, 30).valid());
+    void roleValidationAllowsAnyPlayerCountAboveZeroWhileCheckingRoleRatios() {
+        assertFalse(RoleAllocator.validate(0, 0, 0, 0, 1, Integer.MAX_VALUE).valid()); // 0 players
+        assertTrue(RoleAllocator.validate(1, 0, 0, 0, 1, Integer.MAX_VALUE).valid());  // 1 player allowed
+        assertTrue(RoleAllocator.validate(3, 1, 1, 1, 1, Integer.MAX_VALUE).valid());  // 3 players allowed
+        assertTrue(RoleAllocator.validate(50, 5, 2, 1, 1, Integer.MAX_VALUE).valid()); // >30 players allowed
+        assertFalse(RoleAllocator.validate(6, 3, 0, 0, 1, Integer.MAX_VALUE).valid()); // killers == half
+        assertFalse(RoleAllocator.validate(6, 4, 0, 0, 1, Integer.MAX_VALUE).valid()); // killers > half
+        assertFalse(RoleAllocator.validate(5, 2, 2, 2, 1, Integer.MAX_VALUE).valid()); // specials > players
+        assertTrue(RoleAllocator.validate(25, 5, 2, 1, 1, Integer.MAX_VALUE).valid());
     }
 
     @Test

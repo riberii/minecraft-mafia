@@ -43,7 +43,7 @@ See [MODERATOR_GUIDE.md](MODERATOR_GUIDE.md) for the complete setup walkthrough 
    ```
    /mafia setspawn
    /mafia add <player>    (repeat for each player)
-   /mafia start           (or /mafia start test for 3+ players with short timers)
+   /mafia start           (or /mafia start test for short timers)
    ```
 
 ---
@@ -69,8 +69,8 @@ See [MODERATOR_GUIDE.md](MODERATOR_GUIDE.md) for the complete setup walkthrough 
 | `/mafia meeting now` | Call a meeting immediately | — |
 | `/mafia border <start> <end> <minutes>` | World border shrink settings | `1000 100 180` |
 | `/mafia setspawn` | Save spawn & meeting circle center | World spawn |
-| `/mafia start` | Start a game (25–30 players) | — |
-| `/mafia start test` | Start a test game (3+ players, short timers) | — |
+| `/mafia start` | Start a game (any player count, normal timers) | — |
+| `/mafia start test` | Start a test game (any player count, short timers) | — |
 | `/mafia skip` | Advance to the next phase | — |
 | `/mafia stop` | Stop the game and restore server state | — |
 

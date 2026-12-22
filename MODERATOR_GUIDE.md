@@ -40,13 +40,13 @@ Run these in-game or from console (except `/mafia setspawn`, which must be run i
 | `/mafia meeting <minutes>` | Minutes between meetings. | `60` |
 | `/mafia meeting now` | Immediately calls a meeting during grace or survival. | — |
 | `/mafia border <start> <end> <minutes>` | Starting width, ending width, and shrink duration. | `1000 100 180` |
-| `/mafia start` | Starts a normal game (25–30 online listed players, standard timers). | — |
-| `/mafia start test` | Starts a test game (3+ online listed players, short timers from `config.yml`). | — |
+| `/mafia start` | Starts a normal game (any player count, standard timers). | — |
+| `/mafia start test` | Starts a test game (any player count, short timers from `config.yml`). | — |
 | `/mafia skip` | Advances to the next phase (`GRACE` → `SURVIVAL` → `DISCUSSION` → `VOTE` → `TALLY`). | — |
 | `/mafia stop` | Stops the game and restores nametags, tab list, gamerules, border, voice groups, BossBars, and detective displays. | — |
 
 **Start validation:** A game refuses to start if:
-- Fewer than 25 (or more than 30) online listed players for `/mafia start`, or fewer than 3 for `/mafia start test`.
+- `0` online listed players.
 - `killer + detective + doctor > player count`.
 - `killer >= player count / 2`.
 
