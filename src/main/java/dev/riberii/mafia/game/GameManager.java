@@ -50,6 +50,7 @@ public final class GameManager {
     private final PluginConfig config;
     private final SoundHelper sounds;
     private final List<GameHooks> hooks = new ArrayList<>();
+    private RevealManager revealManager;
 
     private GamePhase phase = GamePhase.IDLE;
     private GameSettings settings;
@@ -78,6 +79,10 @@ public final class GameManager {
 
     public void addHook(GameHooks hook) {
         hooks.add(hook);
+    }
+
+    public void setRevealManager(RevealManager revealManager) {
+        this.revealManager = revealManager;
     }
 
     // --- State queries ---
@@ -650,6 +655,9 @@ public final class GameManager {
                             .decoration(TextDecoration.ITALIC, false)
             ));
             book.setItemMeta(meta);
+        }
+        if (revealManager != null) {
+            revealManager.tagDetectiveBook(book);
         }
         player.getInventory().addItem(book);
     }

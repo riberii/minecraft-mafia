@@ -2,8 +2,13 @@ package dev.riberii.mafia;
 
 import dev.riberii.mafia.command.MafiaCommand;
 import dev.riberii.mafia.config.PluginConfig;
+import dev.riberii.mafia.game.CombatListener;
 import dev.riberii.mafia.game.GameManager;
+import dev.riberii.mafia.game.RevealManager;
 import dev.riberii.mafia.game.SoundHelper;
+import dev.riberii.mafia.ui.CountdownDisplay;
+import dev.riberii.mafia.ui.DoctorShieldMenu;
+import dev.riberii.mafia.ui.VitalSignsMenu;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.command.PluginCommand;
@@ -11,6 +16,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.java.JavaPlugin;
 
 public final class MafiaPlugin extends JavaPlugin implements Listener {
@@ -24,6 +30,24 @@ public final class MafiaPlugin extends JavaPlugin implements Listener {
         SoundHelper sounds = new SoundHelper(pluginConfig);
         this.gameManager = new GameManager(this, pluginConfig, sounds);
 
+        PluginManager pm = getServer().getPluginManager();
+
+        CombatListener combatListener = new CombatListener(this, gameManager);
+        RevealManager revealManager = new RevealManager(this, gameManager);
+        DoctorShieldMenu shieldMenu = new DoctorShieldMenu(this, gameManager);
+        VitalSignsMenu vitalsMenu = new VitalSignsMenu(gameManager);
+        CountdownDisplay countdownDisplay = new CountdownDisplay(gameManager);
+
+        gameManager.setRevealManager(revealManager);
+        gameManager.addHook(revealManager);
+        gameManager.addHook(countdownDisplay);
+
+        pm.registerEvents(this, this);
+        pm.registerEvents(combatListener, this);
+        pm.registerEvents(revealManager, this);
+        pm.registerEvents(shieldMenu, this);
+        pm.registerEvents(vitalsMenu, this);
+
         MafiaCommand mafiaCommand = new MafiaCommand(pluginConfig, gameManager);
         PluginCommand mafia = getCommand("mafia");
         if (mafia != null) {
@@ -31,13 +55,15 @@ public final class MafiaPlugin extends JavaPlugin implements Listener {
             mafia.setTabCompleter(mafiaCommand);
         }
 
-        getServer().getPluginManager().registerEvents(this, this);
+        PluginCommand shieldCmd = getCommand("shield");
+        if (shieldCmd != null) shieldCmd.setExecutor(shieldMenu);
+
+        PluginCommand vitalsCmd = getCommand("vitals");
+        if (vitalsCmd != null) vitalsCmd.setExecutor(vitalsMenu);
 
         registerStub("vote", "No meeting vote is currently active.");
-        registerStub("shield", "Doctor GUI will be wired in Stage 3.");
-        registerStub("vitals", "Vital signs GUI will be wired in Stage 3.");
 
-        boolean hasVoiceChat = getServer().getPluginManager().isPluginEnabled("voicechat");
+        boolean hasVoiceChat = pm.isPluginEnabled("voicechat");
         getLogger().info("MinecraftMafia enabled (Simple Voice Chat detected: " + hasVoiceChat + ").");
     }
 
