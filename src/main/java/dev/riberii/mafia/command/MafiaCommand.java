@@ -2,6 +2,7 @@ package dev.riberii.mafia.command;
 
 import dev.riberii.mafia.config.PluginConfig;
 import dev.riberii.mafia.config.PluginConfig.GraceBlockMode;
+import dev.riberii.mafia.game.GameManager;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
@@ -30,9 +31,11 @@ public final class MafiaCommand implements TabExecutor {
     private static final List<String> ROLES = List.of("killer", "detective", "doctor");
 
     private final PluginConfig config;
+    private final GameManager gameManager;
 
-    public MafiaCommand(PluginConfig config) {
+    public MafiaCommand(PluginConfig config, GameManager gameManager) {
         this.config = config;
+        this.gameManager = gameManager;
     }
 
     @Override
@@ -61,8 +64,20 @@ public final class MafiaCommand implements TabExecutor {
             case "border" -> handleBorder(sender, args);
             case "setspawn" -> handleSetSpawn(sender);
             case "start" -> handleStart(sender, args);
-            case "skip" -> sender.sendMessage(Component.text("Game loop will be wired in Stage 2.", NamedTextColor.YELLOW));
-            case "stop" -> sender.sendMessage(Component.text("Game loop will be wired in Stage 2.", NamedTextColor.YELLOW));
+            case "skip" -> {
+                if (!gameManager.skipCurrentPhase()) {
+                    sender.sendMessage(Component.text("Cannot skip in phase: " + gameManager.getPhase(), NamedTextColor.RED));
+                } else {
+                    sender.sendMessage(Component.text("Skipped to phase: " + gameManager.getPhase(), NamedTextColor.GREEN));
+                }
+            }
+            case "stop" -> {
+                if (!gameManager.getPhase().isActive()) {
+                    sender.sendMessage(Component.text("No game is currently running.", NamedTextColor.RED));
+                } else {
+                    gameManager.stopGame("The game was stopped by a moderator.");
+                }
+            }
             default -> sendUsage(sender);
         }
         return true;
@@ -218,7 +233,9 @@ public final class MafiaCommand implements TabExecutor {
             return;
         }
         if (args[1].equalsIgnoreCase("now")) {
-            sender.sendMessage(Component.text("Calling immediate meeting will be wired in Stage 2/4.", NamedTextColor.YELLOW));
+            if (!gameManager.callMeetingNow()) {
+                sender.sendMessage(Component.text("Can only call a meeting during grace or survival phase.", NamedTextColor.RED));
+            }
             return;
         }
         Integer minutes = parseNonNegativeInt(args[1]);
@@ -257,7 +274,12 @@ public final class MafiaCommand implements TabExecutor {
 
     private void handleStart(CommandSender sender, String[] args) {
         boolean test = args.length >= 2 && args[1].equalsIgnoreCase("test");
-        sender.sendMessage(Component.text("Game start (" + (test ? "test" : "normal") + ") will be wired in Stage 2.", NamedTextColor.YELLOW));
+        String error = gameManager.startGame(test);
+        if (error != null) {
+            sender.sendMessage(Component.text(error, NamedTextColor.RED));
+        } else {
+            sender.sendMessage(Component.text("Started Mafia game" + (test ? " (test mode)." : "."), NamedTextColor.GREEN));
+        }
     }
 
     private void sendUsage(CommandSender sender) {

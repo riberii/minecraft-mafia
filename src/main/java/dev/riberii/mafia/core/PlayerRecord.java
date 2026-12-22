@@ -1,0 +1,125 @@
+package dev.riberii.mafia.core;
+
+import java.util.Objects;
+import java.util.UUID;
+
+public final class PlayerRecord {
+
+    private final UUID uuid;
+    private String name;
+    private final Role role;
+    private PlayerStatus status = PlayerStatus.ALIVE;
+    private long killerCooldownEndMs = 0L;
+    private long innocentCountdownEndMs = 0L;
+    private int detectiveRevealsLeft;
+    private boolean pendingDeathAnnouncement = false;
+    private boolean disconnected = false;
+
+    public PlayerRecord(UUID uuid, String name, Role role, int detectiveRevealsLeft) {
+        this.uuid = Objects.requireNonNull(uuid, "uuid");
+        this.name = Objects.requireNonNull(name, "name");
+        this.role = Objects.requireNonNull(role, "role");
+        this.detectiveRevealsLeft = Math.max(0, detectiveRevealsLeft);
+    }
+
+    public UUID getUuid() {
+        return uuid;
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public void setName(String name) {
+        if (name != null && !name.isBlank()) {
+            this.name = name;
+        }
+    }
+
+    public Role getRole() {
+        return role;
+    }
+
+    public PlayerStatus getStatus() {
+        return status;
+    }
+
+    public boolean isAlive() {
+        return status == PlayerStatus.ALIVE;
+    }
+
+    public void markDead(boolean announceAtNextMeeting) {
+        this.status = PlayerStatus.DEAD_SPECTATOR;
+        this.innocentCountdownEndMs = 0L;
+        this.killerCooldownEndMs = 0L;
+        this.pendingDeathAnnouncement = announceAtNextMeeting;
+    }
+
+    public boolean isPendingDeathAnnouncement() {
+        return pendingDeathAnnouncement;
+    }
+
+    public void clearPendingDeathAnnouncement() {
+        this.pendingDeathAnnouncement = false;
+    }
+
+    public long getKillerCooldownEndMs() {
+        return killerCooldownEndMs;
+    }
+
+    public boolean isOnKillerCooldown(long nowMs) {
+        return role.isKiller() && nowMs < killerCooldownEndMs;
+    }
+
+    public long getRemainingKillerCooldownMs(long nowMs) {
+        return Math.max(0L, killerCooldownEndMs - nowMs);
+    }
+
+    public void startKillerCooldown(long nowMs, long durationMs) {
+        if (durationMs > 0) {
+            this.killerCooldownEndMs = nowMs + durationMs;
+        }
+    }
+
+    public boolean hasActiveCountdown() {
+        return innocentCountdownEndMs > 0L;
+    }
+
+    public long getInnocentCountdownEndMs() {
+        return innocentCountdownEndMs;
+    }
+
+    public long getRemainingCountdownMs(long nowMs) {
+        return hasActiveCountdown() ? Math.max(0L, innocentCountdownEndMs - nowMs) : 0L;
+    }
+
+    public void startInnocentCountdown(long nowMs, long durationMs) {
+        if (durationMs <= 0) return;
+        // Keep an existing earlier countdown so killing again cannot extend it
+        if (!hasActiveCountdown()) {
+            this.innocentCountdownEndMs = nowMs + durationMs;
+        }
+    }
+
+    public void clearCountdown() {
+        this.innocentCountdownEndMs = 0L;
+    }
+
+    public int getDetectiveRevealsLeft() {
+        return detectiveRevealsLeft;
+    }
+
+    public boolean consumeDetectiveReveal() {
+        if (detectiveRevealsLeft <= 0) return false;
+        detectiveRevealsLeft--;
+        return true;
+    }
+
+    public boolean isDisconnected() {
+        return disconnected;
+    }
+
+    public void setDisconnected(boolean disconnected) {
+        this.disconnected = disconnected;
+    }
+}
