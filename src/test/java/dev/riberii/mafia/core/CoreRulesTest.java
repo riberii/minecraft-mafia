@@ -57,10 +57,11 @@ class CoreRulesTest {
     }
 
     @Test
-    void combatRulesEvaluateCooldownAndInnocentPenalty() {
-        assertEquals(CombatRules.PenaltyAction.REMIND_AND_START_KILLER_COOLDOWN,
+    void combatRulesBlockAllAttacksDuringGraceOrCooldownAndHaveNoKillerReminder() {
+        // Killers get cooldown only — no reminder distinction between innocent and killer
+        assertEquals(CombatRules.PenaltyAction.START_KILLER_COOLDOWN,
                 CombatRules.evaluateAttackerPenalty(Role.KILLER, Role.INNOCENT));
-        assertEquals(CombatRules.PenaltyAction.REMIND_AND_START_KILLER_COOLDOWN,
+        assertEquals(CombatRules.PenaltyAction.START_KILLER_COOLDOWN,
                 CombatRules.evaluateAttackerPenalty(Role.KILLER, Role.DOCTOR));
         assertEquals(CombatRules.PenaltyAction.START_KILLER_COOLDOWN,
                 CombatRules.evaluateAttackerPenalty(Role.KILLER, Role.KILLER));
@@ -70,9 +71,51 @@ class CoreRulesTest {
                 CombatRules.evaluateAttackerPenalty(Role.INNOCENT, Role.KILLER));
 
         PlayerRecord killer = new PlayerRecord(UUID.randomUUID(), "K", Role.KILLER, 0);
+        PlayerRecord innocent = new PlayerRecord(UUID.randomUUID(), "I", Role.INNOCENT, 0);
+
+        // During GRACE, everyone's attacks against players are blocked
+        assertTrue(CombatRules.isPlayerAttackBlocked(GamePhase.GRACE, killer, 1000L));
+        assertTrue(CombatRules.isPlayerAttackBlocked(GamePhase.GRACE, innocent, 1000L));
+
+        // During SURVIVAL, killer on cooldown is blocked from harming anyone
+        assertFalse(CombatRules.isPlayerAttackBlocked(GamePhase.SURVIVAL, killer, 1000L));
         killer.startKillerCooldown(1000L, 5000L);
-        assertTrue(CombatRules.isFinishingBlowBlocked(killer, 3000L));
-        assertFalse(CombatRules.isFinishingBlowBlocked(killer, 6000L));
+        assertTrue(CombatRules.isPlayerAttackBlocked(GamePhase.SURVIVAL, killer, 3000L));
+        assertFalse(CombatRules.isPlayerAttackBlocked(GamePhase.SURVIVAL, killer, 6000L));
+        assertFalse(CombatRules.isPlayerAttackBlocked(GamePhase.SURVIVAL, innocent, 3000L));
+    }
+
+    @Test
+    void countdownPausesWhileDisconnectedAndResumesOnRejoin() {
+        PlayerRecord innocent = new PlayerRecord(UUID.randomUUID(), "I", Role.INNOCENT, 0);
+        innocent.startInnocentCountdown(1_000L, 300_000L); // 5 min = 300s
+        assertTrue(innocent.hasActiveCountdown());
+        assertFalse(innocent.isCountdownPaused());
+        assertEquals(240_000L, innocent.getRemainingCountdownMs(61_000L));
+
+        // Disconnect 60s in -> pause with 240s remaining
+        innocent.setDisconnected(true);
+        innocent.pauseInnocentCountdown(61_000L);
+        assertTrue(innocent.hasActiveCountdown());
+        assertTrue(innocent.isCountdownPaused());
+        assertEquals(0L, innocent.getInnocentCountdownEndMs());
+        assertEquals(240_000L, innocent.getRemainingCountdownMs(999_999L));
+
+        // Rejoin 10 minutes later -> still has full 240s remaining
+        innocent.setDisconnected(false);
+        innocent.resumeInnocentCountdown(661_000L);
+        assertFalse(innocent.isCountdownPaused());
+        assertEquals(901_000L, innocent.getInnocentCountdownEndMs());
+        assertEquals(240_000L, innocent.getRemainingCountdownMs(661_000L));
+
+        // Killing another innocent does not extend existing countdown
+        innocent.startInnocentCountdown(700_000L, 300_000L);
+        assertEquals(901_000L, innocent.getInnocentCountdownEndMs());
+
+        // Death clears countdown completely
+        innocent.markDead(true);
+        assertFalse(innocent.hasActiveCountdown());
+        assertFalse(innocent.isCountdownPaused());
     }
 
     @Test
@@ -108,6 +151,48 @@ class CoreRulesTest {
         assertEquals(Set.of(b), cleared);
         assertFalse(shields.isShielded(b));
         assertEquals(0, shields.getRemainingCharges(doc));
+    }
+
+    @Test
+    void multipleDoctorsEachHaveTwoIndependentShields() {
+        UUID doc1 = UUID.randomUUID();
+        UUID doc2 = UUID.randomUUID();
+        UUID p1 = UUID.randomUUID();
+        UUID p2 = UUID.randomUUID();
+        UUID p3 = UUID.randomUUID();
+        UUID p4 = UUID.randomUUID();
+        UUID p5 = UUID.randomUUID();
+
+        ShieldRules shields = new ShieldRules();
+        shields.registerDoctor(doc1, 2);
+        shields.registerDoctor(doc2, 2);
+
+        assertEquals(2, shields.getRemainingCharges(doc1));
+        assertEquals(2, shields.getRemainingCharges(doc2));
+
+        // Doctor 1 places 2 shields
+        assertEquals(ShieldRules.PlaceResult.PLACED, shields.placeShield(doc1, p1, true, true));
+        assertEquals(ShieldRules.PlaceResult.PLACED, shields.placeShield(doc1, p2, true, true));
+        assertEquals(ShieldRules.PlaceResult.NEED_MOVE_CHOICE, shields.placeShield(doc1, p3, true, true));
+
+        // Doctor 2 cannot double-shield p1, but has 2 independent shields for p3 and p4
+        assertEquals(ShieldRules.PlaceResult.ALREADY_SHIELDED, shields.placeShield(doc2, p1, true, true));
+        assertEquals(ShieldRules.PlaceResult.PLACED, shields.placeShield(doc2, p3, true, true));
+        assertEquals(ShieldRules.PlaceResult.PLACED, shields.placeShield(doc2, p4, true, true));
+        assertEquals(ShieldRules.PlaceResult.NEED_MOVE_CHOICE, shields.placeShield(doc2, p5, true, true));
+
+        // Popping p3 consumes only doctor 2's charge
+        assertTrue(shields.popShield(p3));
+        assertEquals(2, shields.getRemainingCharges(doc1));
+        assertEquals(1, shields.getRemainingCharges(doc2));
+
+        // Doctor 1 dying clears only p1 and p2; doctor 2's shield on p4 stays intact
+        Set<UUID> cleared = shields.onDoctorDied(doc1);
+        assertEquals(Set.of(p1, p2), cleared);
+        assertFalse(shields.isShielded(p1));
+        assertFalse(shields.isShielded(p2));
+        assertTrue(shields.isShielded(p4));
+        assertEquals(1, shields.getRemainingCharges(doc2));
     }
 
     @Test

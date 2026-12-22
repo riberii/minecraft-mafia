@@ -28,6 +28,8 @@ public final class PluginConfig {
         }
     }
 
+    private static final int CURRENT_CONFIG_VERSION = 2;
+
     private final JavaPlugin plugin;
     private final Map<UUID, String> players = new LinkedHashMap<>();
 
@@ -35,6 +37,47 @@ public final class PluginConfig {
         this.plugin = plugin;
         plugin.saveDefaultConfig();
         reload();
+        migrateIfNeeded();
+    }
+
+    private void migrateIfNeeded() {
+        FileConfiguration cfg = config();
+        int version = cfg.getInt("config-version", 1);
+        if (version >= CURRENT_CONFIG_VERSION) return;
+
+        boolean changed = false;
+        // Migrate old default innocent countdown from 10 minutes to 5 minutes
+        if (cfg.isInt("timers.innocent-countdown-minutes") && cfg.getInt("timers.innocent-countdown-minutes") == 10) {
+            cfg.set("timers.innocent-countdown-minutes", 5);
+            plugin.getLogger().info("Migrated config.yml: timers.innocent-countdown-minutes 10 -> 5.");
+            changed = true;
+        } else if (!cfg.contains("timers.innocent-countdown-minutes")) {
+            cfg.set("timers.innocent-countdown-minutes", 5);
+            changed = true;
+        }
+
+        if (!cfg.contains("announce-deaths")) {
+            cfg.set("announce-deaths", false);
+            plugin.getLogger().info("Migrated config.yml: added announce-deaths: false.");
+            changed = true;
+        }
+
+        if (!cfg.contains("discussion-chat")) {
+            cfg.set("discussion-chat", false);
+            plugin.getLogger().info("Migrated config.yml: added discussion-chat: false.");
+            changed = true;
+        }
+
+        if (!cfg.contains("abilities.doctor-shields")) {
+            cfg.set("abilities.doctor-shields", 2);
+            changed = true;
+        }
+
+        cfg.set("config-version", CURRENT_CONFIG_VERSION);
+        plugin.saveConfig();
+        if (changed) {
+            plugin.getLogger().info("Updated config.yml to version " + CURRENT_CONFIG_VERSION + ".");
+        }
     }
 
     public void reload() {
@@ -148,7 +191,7 @@ public final class PluginConfig {
     }
 
     public int getInnocentCountdownMinutes() {
-        return Math.max(0, config().getInt("timers.innocent-countdown-minutes", 10));
+        return Math.max(0, config().getInt("timers.innocent-countdown-minutes", 5));
     }
 
     public void setInnocentCountdownMinutes(int minutes) {
@@ -217,6 +260,24 @@ public final class PluginConfig {
 
     public void setMeetingShieldPopTeleport(boolean teleport) {
         config().set("meeting-shield-pop-teleport", teleport);
+        plugin.saveConfig();
+    }
+
+    public boolean isAnnounceDeaths() {
+        return config().getBoolean("announce-deaths", false);
+    }
+
+    public void setAnnounceDeaths(boolean announce) {
+        config().set("announce-deaths", announce);
+        plugin.saveConfig();
+    }
+
+    public boolean isDiscussionChatEnabled() {
+        return config().getBoolean("discussion-chat", false);
+    }
+
+    public void setDiscussionChatEnabled(boolean enabled) {
+        config().set("discussion-chat", enabled);
         plugin.saveConfig();
     }
 

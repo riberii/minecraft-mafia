@@ -58,6 +58,7 @@ public final class GameManager {
     private final ShieldRules shields = new ShieldRules();
     private final VoteTally voteTally = new VoteTally();
     private final Map<UUID, Location> savedPreMeetingLocations = new HashMap<>();
+    private final Map<UUID, Location> pendingReturnLocations = new HashMap<>();
     private final Set<UUID> spectators = new HashSet<>();
     private final List<TextDisplay> headLabels = new ArrayList<>();
 
@@ -109,6 +110,14 @@ public final class GameManager {
 
     public World getGameWorld() {
         return gameWorld;
+    }
+
+    public boolean isAnnounceDeaths() {
+        return config.isAnnounceDeaths();
+    }
+
+    public boolean isDiscussionChatEnabled() {
+        return config.isDiscussionChatEnabled();
     }
 
     public Location getSpawnCenter() {
@@ -192,6 +201,7 @@ public final class GameManager {
         this.shields.clear();
         this.voteTally.clear();
         this.savedPreMeetingLocations.clear();
+        this.pendingReturnLocations.clear();
         this.spectators.clear();
         clearHeadLabels();
 
@@ -308,6 +318,7 @@ public final class GameManager {
         shields.clear();
         voteTally.clear();
         savedPreMeetingLocations.clear();
+        pendingReturnLocations.clear();
         spectators.clear();
         settings = null;
         phaseEndMs = 0L;
@@ -364,8 +375,11 @@ public final class GameManager {
         for (GameHooks hook : hooks) {
             hook.onMeetingStarted();
         }
-        broadcast(Component.text("Discussion (" + formatDuration(settings.discussionSeconds())
-                + "): Voice and text chat are open for living players.", NamedTextColor.YELLOW));
+        broadcast(Component.text("Discussion (" + formatDuration(settings.discussionSeconds()) + "): "
+                + (config.isDiscussionChatEnabled()
+                    ? "Voice and text chat are open for living players."
+                    : "Voice chat is open for living players. (Text chat is off.)"),
+                NamedTextColor.YELLOW));
     }
 
     private void startVote(long now) {
@@ -397,8 +411,12 @@ public final class GameManager {
         if (result.electedTarget().isPresent()) {
             PlayerRecord elected = records.get(result.electedTarget().get());
             if (elected != null && elected.isAlive()) {
-                broadcast(Component.text(elected.getName() + " was voted out! They were "
-                        + elected.getRole().getTeamLabel() + ".", NamedTextColor.RED));
+                if (config.isAnnounceDeaths()) {
+                    broadcast(Component.text(elected.getName() + " was voted out! They were "
+                            + elected.getRole().getTeamLabel() + ".", NamedTextColor.RED));
+                } else {
+                    broadcast(Component.text(elected.getName() + " was voted out.", NamedTextColor.RED));
+                }
                 // Shield does NOT block a vote-out
                 eliminatePlayer(elected, false, true);
             }
@@ -406,16 +424,6 @@ public final class GameManager {
             broadcast(Component.text("The vote tied. Nobody was voted out.", NamedTextColor.YELLOW));
         } else {
             broadcast(Component.text("Skip won. Nobody was voted out.", NamedTextColor.YELLOW));
-        }
-
-        // Any participant still disconnected at the end of a meeting counts as dead
-        for (PlayerRecord record : getLivingRecords()) {
-            Player online = Bukkit.getPlayer(record.getUuid());
-            if (online == null || !online.isOnline() || record.isDisconnected()) {
-                broadcast(Component.text(record.getName() + " was disconnected when the meeting ended and counts as dead ("
-                        + record.getRole().getTeamLabel() + ").", NamedTextColor.RED));
-                eliminatePlayer(record, false, false);
-            }
         }
 
         for (GameHooks hook : hooks) {
@@ -426,13 +434,17 @@ public final class GameManager {
             return;
         }
 
-        // Return surviving living players to saved pre-meeting locations (clamped inside border)
+        // Return surviving living players to saved pre-meeting locations (clamped inside border).
+        // If a player is disconnected when the meeting ends, they keep their role/state and return on rejoin.
         for (PlayerRecord record : getLivingRecords()) {
-            Player player = Bukkit.getPlayer(record.getUuid());
             Location saved = savedPreMeetingLocations.get(record.getUuid());
-            if (player != null && player.isOnline() && saved != null) {
+            if (saved == null) continue;
+            Player player = Bukkit.getPlayer(record.getUuid());
+            if (player != null && player.isOnline()) {
                 World world = gameWorld != null ? gameWorld : saved.getWorld();
                 player.teleport(SafeLocationFinder.clampInsideBorder(world, saved));
+            } else {
+                pendingReturnLocations.put(record.getUuid(), saved);
             }
         }
         savedPreMeetingLocations.clear();
@@ -568,9 +580,11 @@ public final class GameManager {
             if (!phase.isActive()) return;
             long now = System.currentTimeMillis();
 
-            // 1. Innocent countdown checks (keeps ticking during meetings!)
+            // 1. Innocent countdown checks (keeps ticking during meetings; paused while disconnected!)
             for (PlayerRecord record : getLivingRecords()) {
-                if (record.hasActiveCountdown() && now >= record.getInnocentCountdownEndMs()) {
+                if (record.isDisconnected() || record.isCountdownPaused()) continue;
+                long endMs = record.getInnocentCountdownEndMs();
+                if (endMs > 0L && now >= endMs) {
                     record.clearCountdown();
                     Player player = Bukkit.getPlayer(record.getUuid());
                     if (player != null && player.isOnline() && shields.isShielded(record.getUuid())) {
@@ -683,7 +697,14 @@ public final class GameManager {
         if (record != null) {
             record.setDisconnected(false);
             record.setName(player.getName());
-            if (!record.isAlive()) {
+            if (record.isAlive()) {
+                record.resumeInnocentCountdown(System.currentTimeMillis());
+                Location pendingReturn = pendingReturnLocations.remove(player.getUniqueId());
+                if (pendingReturn != null) {
+                    World world = gameWorld != null ? gameWorld : pendingReturn.getWorld();
+                    player.teleport(SafeLocationFinder.clampInsideBorder(world, pendingReturn));
+                }
+            } else {
                 makeSpectator(player);
             }
         } else {
@@ -699,6 +720,7 @@ public final class GameManager {
         PlayerRecord record = records.get(player.getUniqueId());
         if (record != null) {
             record.setDisconnected(true);
+            record.pauseInnocentCountdown(System.currentTimeMillis());
         }
     }
 
@@ -729,6 +751,12 @@ public final class GameManager {
         List<PlayerRecord> pending = records.values().stream()
                 .filter(PlayerRecord::isPendingDeathAnnouncement)
                 .toList();
+        for (PlayerRecord dead : pending) {
+            dead.clearPendingDeathAnnouncement();
+        }
+        if (!config.isAnnounceDeaths()) {
+            return;
+        }
         if (pending.isEmpty()) {
             broadcast(Component.text("No one died since the last meeting.", NamedTextColor.GREEN));
             return;
@@ -736,7 +764,6 @@ public final class GameManager {
         broadcast(Component.text("Deaths since the last meeting:", NamedTextColor.RED));
         for (PlayerRecord dead : pending) {
             broadcast(Component.text(" - " + dead.getName() + " (" + dead.getRole().getTeamLabel() + ")", NamedTextColor.RED));
-            dead.clearPendingDeathAnnouncement();
         }
     }
 
@@ -777,7 +804,9 @@ public final class GameManager {
                 config.getDetectiveReveals(),
                 config.getDoctorShields(),
                 config.getGraceBlockMode() == PluginConfig.GraceBlockMode.ALL,
-                config.isMeetingShieldPopTeleport()
+                config.isMeetingShieldPopTeleport(),
+                config.isAnnounceDeaths(),
+                config.isDiscussionChatEnabled()
         );
     }
 

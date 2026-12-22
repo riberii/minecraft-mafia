@@ -24,7 +24,7 @@ public final class MafiaCommand implements TabExecutor {
 
     private static final List<String> SUBCOMMANDS = List.of(
             "add", "remove", "list", "role", "cooldown", "countdown",
-            "grace", "shieldpop", "meeting", "border", "setspawn",
+            "grace", "shieldpop", "announce", "chat", "meeting", "border", "setspawn",
             "start", "skip", "stop"
     );
 
@@ -60,6 +60,8 @@ public final class MafiaCommand implements TabExecutor {
             case "countdown" -> handleCountdown(sender, args);
             case "grace" -> handleGrace(sender, args);
             case "shieldpop" -> handleShieldPop(sender, args);
+            case "announce" -> handleAnnounce(sender, args);
+            case "chat" -> handleChat(sender, args);
             case "meeting" -> handleMeeting(sender, args);
             case "border" -> handleBorder(sender, args);
             case "setspawn" -> handleSetSpawn(sender);
@@ -139,6 +141,8 @@ public final class MafiaCommand implements TabExecutor {
                 + " | Discussion: " + config.getDiscussionSeconds() + " s"
                 + " | Vote: " + config.getVoteSeconds() + " s"
                 + " | Meeting shield pop: " + (config.isMeetingShieldPopTeleport() ? "teleport" : "stay"), NamedTextColor.GRAY));
+        sender.sendMessage(Component.text("Death announcements: " + (config.isAnnounceDeaths() ? "on" : "off")
+                + " | Discussion text chat: " + (config.isDiscussionChatEnabled() ? "on" : "off"), NamedTextColor.GRAY));
         sender.sendMessage(Component.text("Border: " + config.getBorderStart() + " -> " + config.getBorderEnd()
                 + " over " + config.getBorderShrinkMinutes() + " min"
                 + " | Spawn: " + (config.hasCustomSpawn() ? "set" : "world default"), NamedTextColor.GRAY));
@@ -227,6 +231,42 @@ public final class MafiaCommand implements TabExecutor {
         }
     }
 
+    private void handleAnnounce(CommandSender sender, String[] args) {
+        if (args.length < 2) {
+            sender.sendMessage(Component.text("Usage: /mafia announce <on|off>", NamedTextColor.RED));
+            return;
+        }
+        switch (args[1].toLowerCase(Locale.ROOT)) {
+            case "on" -> {
+                config.setAnnounceDeaths(true);
+                sender.sendMessage(Component.text("Death announcements turned ON (shows killer/innocent).", NamedTextColor.GREEN));
+            }
+            case "off" -> {
+                config.setAnnounceDeaths(false);
+                sender.sendMessage(Component.text("Death announcements turned OFF.", NamedTextColor.GREEN));
+            }
+            default -> sender.sendMessage(Component.text("Use 'on' or 'off'.", NamedTextColor.RED));
+        }
+    }
+
+    private void handleChat(CommandSender sender, String[] args) {
+        if (args.length < 2) {
+            sender.sendMessage(Component.text("Usage: /mafia chat <on|off>", NamedTextColor.RED));
+            return;
+        }
+        switch (args[1].toLowerCase(Locale.ROOT)) {
+            case "on" -> {
+                config.setDiscussionChatEnabled(true);
+                sender.sendMessage(Component.text("Living text chat turned ON for meeting discussion only.", NamedTextColor.GREEN));
+            }
+            case "off" -> {
+                config.setDiscussionChatEnabled(false);
+                sender.sendMessage(Component.text("Living text chat turned OFF at all times.", NamedTextColor.GREEN));
+            }
+            default -> sender.sendMessage(Component.text("Use 'on' or 'off'.", NamedTextColor.RED));
+        }
+    }
+
     private void handleMeeting(CommandSender sender, String[] args) {
         if (args.length < 2) {
             sender.sendMessage(Component.text("Usage: /mafia meeting <minutes|now>", NamedTextColor.RED));
@@ -283,7 +323,7 @@ public final class MafiaCommand implements TabExecutor {
     }
 
     private void sendUsage(CommandSender sender) {
-        sender.sendMessage(Component.text("Usage: /mafia <add|remove|list|role|cooldown|countdown|grace|shieldpop|meeting|border|setspawn|start|skip|stop>", NamedTextColor.YELLOW));
+        sender.sendMessage(Component.text("Usage: /mafia <add|remove|list|role|cooldown|countdown|grace|shieldpop|announce|chat|meeting|border|setspawn|start|skip|stop>", NamedTextColor.YELLOW));
     }
 
     private Integer parseNonNegativeInt(String raw) {
@@ -321,6 +361,7 @@ public final class MafiaCommand implements TabExecutor {
                 case "role" -> filterPrefix(ROLES, args[1]);
                 case "grace" -> filterPrefix(List.of("pvp", "all"), args[1]);
                 case "shieldpop" -> filterPrefix(List.of("teleport", "stay"), args[1]);
+                case "announce", "chat" -> filterPrefix(List.of("on", "off"), args[1]);
                 case "meeting" -> filterPrefix(List.of("now", "30", "60"), args[1]);
                 case "start" -> filterPrefix(List.of("test"), args[1]);
                 default -> List.of();

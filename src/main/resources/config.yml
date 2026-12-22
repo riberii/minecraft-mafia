@@ -1,4 +1,6 @@
 # Minecraft Mafia (version 2) configuration
+# config-version tracks one-time default migrations; do not lower it manually.
+config-version: 2
 
 roles:
   killer: 5
@@ -12,7 +14,7 @@ abilities:
 timers:
   grace-minutes: 10
   killer-cooldown-minutes: 10
-  innocent-countdown-minutes: 10
+  innocent-countdown-minutes: 5
   meeting-interval-minutes: 60
   discussion-seconds: 180
   vote-seconds: 45
@@ -30,6 +32,12 @@ grace-block-mode: pvp
 
 # true = shield pop during a meeting teleports to a safe spot inside the border; false = pop in place
 meeting-shield-pop-teleport: true
+
+# false = never publicly announce deaths or roles (natural, murder, countdown, vote-out)
+announce-deaths: false
+
+# false = living text chat is off at all times including meetings; true = allowed during discussion only
+discussion-chat: false
 
 border:
   start: 1000

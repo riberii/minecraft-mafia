@@ -18,7 +18,9 @@ public record GameSettings(
         int detectiveReveals,
         int doctorShields,
         boolean graceBlockAllDamage,
-        boolean meetingShieldPopTeleport
+        boolean meetingShieldPopTeleport,
+        boolean announceDeaths,
+        boolean discussionChat
 ) {
     public int minPlayers() {
         return testMode ? 3 : 25;

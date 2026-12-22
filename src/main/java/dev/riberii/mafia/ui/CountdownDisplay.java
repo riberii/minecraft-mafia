@@ -46,7 +46,7 @@ public final class CountdownDisplay implements GameHooks {
             Player player = Bukkit.getPlayer(rec.getUuid());
             if (player == null || !player.isOnline()) continue;
 
-            if (rec.hasActiveCountdown()) {
+            if (rec.hasActiveCountdown() && !rec.isDisconnected() && !rec.isCountdownPaused()) {
                 long remMs = rec.getRemainingCountdownMs(nowMs);
                 long remSec = (remMs + 999L) / 1000L;
                 float progress = Math.max(0f, Math.min(1f, (float) remMs / (float) totalCountdownMs));

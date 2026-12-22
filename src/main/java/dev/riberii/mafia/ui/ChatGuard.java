@@ -51,10 +51,11 @@ public final class ChatGuard implements Listener {
             return;
         }
 
-        // Living participant: text chat only during DISCUSSION (visible to living + spectators)
-        if (phase != GamePhase.DISCUSSION) {
+        // Living participant: text chat off at all times unless /mafia chat on (discussion only)
+        boolean allowed = phase == GamePhase.DISCUSSION && gameManager.isDiscussionChatEnabled();
+        if (!allowed) {
             event.setCancelled(true);
-            sender.sendMessage(Component.text("Text chat is disabled outside of meeting discussion.", NamedTextColor.RED));
+            sender.sendMessage(Component.text("Text chat is disabled.", NamedTextColor.RED));
         }
     }
 

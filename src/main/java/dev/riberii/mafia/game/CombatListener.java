@@ -6,24 +6,53 @@ import dev.riberii.mafia.core.PlayerRecord;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
+import org.bukkit.entity.AreaEffectCloud;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.EvokerFangs;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
+import org.bukkit.entity.TNTPrimed;
+import org.bukkit.entity.Tameable;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.AreaEffectCloudApplyEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.FoodLevelChangeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.entity.PotionSplashEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 public final class CombatListener implements Listener {
+
+    private static final Set<PotionEffectType> HARMFUL_EFFECTS = Set.of(
+            PotionEffectType.INSTANT_DAMAGE,
+            PotionEffectType.POISON,
+            PotionEffectType.WITHER,
+            PotionEffectType.SLOWNESS,
+            PotionEffectType.WEAKNESS,
+            PotionEffectType.MINING_FATIGUE,
+            PotionEffectType.BLINDNESS,
+            PotionEffectType.HUNGER,
+            PotionEffectType.NAUSEA,
+            PotionEffectType.LEVITATION,
+            PotionEffectType.BAD_OMEN,
+            PotionEffectType.DARKNESS,
+            PotionEffectType.OOZING,
+            PotionEffectType.INFESTED,
+            PotionEffectType.WEAVING,
+            PotionEffectType.WIND_CHARGED
+    );
 
     private final JavaPlugin plugin;
     private final GameManager gameManager;
@@ -53,42 +82,87 @@ public final class CombatListener implements Listener {
         }
 
         Player attacker = resolveAttacker(event);
+        boolean isOtherPlayerAttack = attacker != null && !attacker.getUniqueId().equals(victim.getUniqueId());
 
-        // Grace period protection
+        // Grace period protection: block all damage if mode=all, otherwise block all player-traceable damage
         if (phase == GamePhase.GRACE) {
-            if (gameManager.getSettings().graceBlockAllDamage() || attacker != null) {
+            if (gameManager.getSettings().graceBlockAllDamage() || isOtherPlayerAttack) {
                 event.setCancelled(true);
                 return;
             }
         }
 
         long now = System.currentTimeMillis();
-        PlayerRecord attackerRecord = attacker != null ? gameManager.getRecord(attacker.getUniqueId()) : null;
-        double finalDamage = event.getFinalDamage();
-        boolean wouldBeLethal = victim.getHealth() - finalDamage <= 0.0;
+        PlayerRecord attackerRecord = isOtherPlayerAttack ? gameManager.getRecord(attacker.getUniqueId()) : null;
 
-        // Killer cooldown blocks finishing blows (direct hits & projectiles)
-        if (wouldBeLethal && attackerRecord != null && !attacker.getUniqueId().equals(victim.getUniqueId())
-                && CombatRules.isFinishingBlowBlocked(attackerRecord, now)) {
-            double capped = Math.max(0.0, victim.getHealth() - 1.0);
-            event.setDamage(Math.min(event.getDamage(), capped));
-            // Fallback clamp if armor math leaves it lethal
-            if (victim.getHealth() - event.getFinalDamage() <= 0.0) {
-                event.setCancelled(true);
-            }
-            long remSec = (attackerRecord.getRemainingKillerCooldownMs(now) + 999L) / 1000L;
-            attacker.sendActionBar(Component.text("Kill cooldown active: " + GameManager.formatDuration(remSec), NamedTextColor.RED));
+        // Killer on cooldown (or grace) cannot harm ANY player at all — cancel all damage, not just final blow
+        if (isOtherPlayerAttack && CombatRules.isPlayerAttackBlocked(phase, attackerRecord, now)) {
+            event.setCancelled(true);
             return;
         }
 
-        // Doctor shield intercepts lethal damage (including fall, lava, mobs, PvP, projectiles)
+        double finalDamage = event.getFinalDamage();
+        boolean wouldBeLethal = victim.getHealth() - finalDamage <= 0.0;
+
+        // Doctor shield intercepts lethal damage (including fall, lava, mobs, PvP, projectiles, TNT)
         if (wouldBeLethal && gameManager.getShields().isShielded(victim.getUniqueId())) {
             event.setCancelled(true);
             gameManager.popShieldAndSave(victim, victimRecord, false);
-            if (attacker != null && attackerRecord != null && !attacker.getUniqueId().equals(victim.getUniqueId())) {
+            if (isOtherPlayerAttack && attackerRecord != null) {
                 applyAttackerPenalty(attacker, attackerRecord, victimRecord, true, now);
             }
         }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onPotionSplash(PotionSplashEvent event) {
+        GamePhase phase = gameManager.getPhase();
+        if (!phase.isActive()) return;
+        if (!(event.getPotion().getShooter() instanceof Player attacker)) return;
+
+        boolean hasHarmful = event.getPotion().getEffects().stream()
+                .anyMatch(e -> HARMFUL_EFFECTS.contains(e.getType()));
+        if (!hasHarmful) return;
+
+        PlayerRecord attackerRecord = gameManager.getRecord(attacker.getUniqueId());
+        if (!CombatRules.isPlayerAttackBlocked(phase, attackerRecord, System.currentTimeMillis())) return;
+
+        for (LivingEntity target : event.getAffectedEntities()) {
+            if (target instanceof Player victim && !victim.getUniqueId().equals(attacker.getUniqueId())) {
+                event.setIntensity(victim, 0.0);
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onAreaEffectCloud(AreaEffectCloudApplyEvent event) {
+        GamePhase phase = gameManager.getPhase();
+        if (!phase.isActive()) return;
+        AreaEffectCloud cloud = event.getEntity();
+        if (!(cloud.getSource() instanceof Player attacker)) return;
+
+        boolean hasHarmful = false;
+        for (PotionEffect effect : cloud.getCustomEffects()) {
+            if (HARMFUL_EFFECTS.contains(effect.getType())) {
+                hasHarmful = true;
+                break;
+            }
+        }
+        if (!hasHarmful && cloud.getBasePotionType() != null) {
+            for (PotionEffect effect : cloud.getBasePotionType().getPotionEffects()) {
+                if (HARMFUL_EFFECTS.contains(effect.getType())) {
+                    hasHarmful = true;
+                    break;
+                }
+            }
+        }
+        if (!hasHarmful) return;
+
+        PlayerRecord attackerRecord = gameManager.getRecord(attacker.getUniqueId());
+        if (!CombatRules.isPlayerAttackBlocked(phase, attackerRecord, System.currentTimeMillis())) return;
+
+        event.getAffectedEntities().removeIf(target ->
+                target instanceof Player victim && !victim.getUniqueId().equals(attacker.getUniqueId()));
     }
 
     @EventHandler(priority = EventPriority.HIGH)
@@ -110,7 +184,7 @@ public final class CombatListener implements Listener {
         // Spawn player head with name label; vanilla death handles normal item drops
         gameManager.spawnDeathHead(deathLoc, victimRecord.getName(), victim.getUniqueId());
 
-        // Evaluate attacker penalty if killed by another player (direct or projectile)
+        // Evaluate attacker penalty if killed by another player (direct, projectile, TNT, etc.)
         Player attacker = resolveDeathAttacker(event);
         if (attacker != null && !attacker.getUniqueId().equals(victim.getUniqueId())) {
             PlayerRecord attackerRecord = gameManager.getRecord(attacker.getUniqueId());
@@ -159,21 +233,9 @@ public final class CombatListener implements Listener {
                 attackerRecord.getRole(), victimRecord.getRole());
         switch (action) {
             case START_KILLER_COOLDOWN -> {
+                // Silent: killers never get any message after a kill or shield pop
                 long cdMs = gameManager.getSettings().killerCooldownSeconds() * 1000L;
                 attackerRecord.startKillerCooldown(now, cdMs);
-                if (wasShieldPop) {
-                    attacker.sendMessage(Component.text("Your target's shield popped! Kill cooldown started ("
-                            + GameManager.formatDuration(gameManager.getSettings().killerCooldownSeconds()) + ").", NamedTextColor.YELLOW));
-                }
-            }
-            case REMIND_AND_START_KILLER_COOLDOWN -> {
-                long cdMs = gameManager.getSettings().killerCooldownSeconds() * 1000L;
-                attackerRecord.startKillerCooldown(now, cdMs);
-                attacker.sendMessage(Component.text(
-                        (wasShieldPop ? "You popped a shield on an innocent player! " : "Reminder: You killed an innocent player. ")
-                                + "Cooldown: " + GameManager.formatDuration(gameManager.getSettings().killerCooldownSeconds()) + ".",
-                        NamedTextColor.RED
-                ));
             }
             case START_INNOCENT_COUNTDOWN -> {
                 long penaltySec = gameManager.getSettings().innocentCountdownSeconds();
@@ -189,18 +251,30 @@ public final class CombatListener implements Listener {
     }
 
     private Player resolveAttacker(EntityDamageEvent event) {
+        Entity causing = event.getDamageSource().getCausingEntity();
+        Player fromCausing = unwrapPlayerSource(causing);
+        if (fromCausing != null) return fromCausing;
+
         if (event instanceof EntityDamageByEntityEvent byEntity) {
-            Entity damager = byEntity.getDamager();
-            if (damager instanceof Player p) return p;
-            if (damager instanceof Projectile proj && proj.getShooter() instanceof Player p) return p;
+            return unwrapPlayerSource(byEntity.getDamager());
         }
         return null;
     }
 
     private Player resolveDeathAttacker(PlayerDeathEvent event) {
-        Entity causing = event.getDamageSource().getCausingEntity();
-        if (causing instanceof Player p) return p;
-        if (causing instanceof Projectile proj && proj.getShooter() instanceof Player p) return p;
+        Player fromCausing = unwrapPlayerSource(event.getDamageSource().getCausingEntity());
+        if (fromCausing != null) return fromCausing;
         return event.getEntity().getKiller();
+    }
+
+    private Player unwrapPlayerSource(Entity entity) {
+        if (entity == null) return null;
+        if (entity instanceof Player p) return p;
+        if (entity instanceof Projectile proj && proj.getShooter() instanceof Player p) return p;
+        if (entity instanceof TNTPrimed tnt && tnt.getSource() instanceof Player p) return p;
+        if (entity instanceof AreaEffectCloud cloud && cloud.getSource() instanceof Player p) return p;
+        if (entity instanceof EvokerFangs fangs && fangs.getOwner() instanceof Player p) return p;
+        if (entity instanceof Tameable tame && tame.getOwner() instanceof Player p) return p;
+        return null;
     }
 }

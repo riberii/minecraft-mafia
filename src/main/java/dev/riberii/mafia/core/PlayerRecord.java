@@ -11,6 +11,7 @@ public final class PlayerRecord {
     private PlayerStatus status = PlayerStatus.ALIVE;
     private long killerCooldownEndMs = 0L;
     private long innocentCountdownEndMs = 0L;
+    private long pausedCountdownRemainingMs = 0L;
     private int detectiveRevealsLeft;
     private boolean pendingDeathAnnouncement = false;
     private boolean disconnected = false;
@@ -51,6 +52,7 @@ public final class PlayerRecord {
     public void markDead(boolean announceAtNextMeeting) {
         this.status = PlayerStatus.DEAD_SPECTATOR;
         this.innocentCountdownEndMs = 0L;
+        this.pausedCountdownRemainingMs = 0L;
         this.killerCooldownEndMs = 0L;
         this.pendingDeathAnnouncement = announceAtNextMeeting;
     }
@@ -82,7 +84,11 @@ public final class PlayerRecord {
     }
 
     public boolean hasActiveCountdown() {
-        return innocentCountdownEndMs > 0L;
+        return innocentCountdownEndMs > 0L || pausedCountdownRemainingMs > 0L;
+    }
+
+    public boolean isCountdownPaused() {
+        return pausedCountdownRemainingMs > 0L;
     }
 
     public long getInnocentCountdownEndMs() {
@@ -90,7 +96,10 @@ public final class PlayerRecord {
     }
 
     public long getRemainingCountdownMs(long nowMs) {
-        return hasActiveCountdown() ? Math.max(0L, innocentCountdownEndMs - nowMs) : 0L;
+        if (pausedCountdownRemainingMs > 0L) {
+            return pausedCountdownRemainingMs;
+        }
+        return innocentCountdownEndMs > 0L ? Math.max(0L, innocentCountdownEndMs - nowMs) : 0L;
     }
 
     public void startInnocentCountdown(long nowMs, long durationMs) {
@@ -98,11 +107,28 @@ public final class PlayerRecord {
         // Keep an existing earlier countdown so killing again cannot extend it
         if (!hasActiveCountdown()) {
             this.innocentCountdownEndMs = nowMs + durationMs;
+            this.pausedCountdownRemainingMs = 0L;
+        }
+    }
+
+    public void pauseInnocentCountdown(long nowMs) {
+        if (innocentCountdownEndMs > 0L) {
+            long rem = Math.max(0L, innocentCountdownEndMs - nowMs);
+            this.pausedCountdownRemainingMs = rem;
+            this.innocentCountdownEndMs = 0L;
+        }
+    }
+
+    public void resumeInnocentCountdown(long nowMs) {
+        if (pausedCountdownRemainingMs > 0L) {
+            this.innocentCountdownEndMs = nowMs + pausedCountdownRemainingMs;
+            this.pausedCountdownRemainingMs = 0L;
         }
     }
 
     public void clearCountdown() {
         this.innocentCountdownEndMs = 0L;
+        this.pausedCountdownRemainingMs = 0L;
     }
 
     public int getDetectiveRevealsLeft() {
