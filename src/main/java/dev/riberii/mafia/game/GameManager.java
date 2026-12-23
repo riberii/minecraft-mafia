@@ -307,6 +307,7 @@ public final class GameManager {
         } else if (autoMode) {
             broadcast(Component.text("[Auto mode enabled for " + participantUuids.size() + " players.]", NamedTextColor.GRAY));
         }
+        broadcastGameSettings(newSettings, participantUuids.size());
 
         for (GameHooks hook : hooks) {
             hook.onGameStarted();
@@ -824,6 +825,9 @@ public final class GameManager {
                 .append(Component.text(role.getDisplayName(), color, TextDecoration.BOLD))
                 .append(Component.text(" — " + roleSubtitle(role), NamedTextColor.GRAY)));
 
+        // Give every player a private role-specific handbook in hotbar slot 8 (index 7)
+        specialItems.giveInSlot8(player, specialItems.createRoleHandbook(role, settings, records.size()));
+
         // All special role items go in slot index 8 (9th hotbar slot)
         switch (role) {
             case DETECTIVE -> specialItems.giveInSlot9(player, specialItems.createDetectiveBook(settings.detectiveReveals()));
@@ -833,9 +837,39 @@ public final class GameManager {
         }
     }
 
+    private void broadcastGameSettings(GameSettings s, int totalPlayers) {
+        String rolesLine = "Roles (" + totalPlayers + "p): "
+                + s.killerCount() + " killer" + (s.killerCount() == 1 ? "" : "s")
+                + ", " + s.detectiveCount() + " detective" + (s.detectiveCount() == 1 ? "" : "s")
+                + " (" + s.detectiveReveals() + " rev)"
+                + ", " + s.doctorCount() + " doctor" + (s.doctorCount() == 1 ? "" : "s")
+                + " (" + s.doctorShields() + " shields)"
+                + ", " + s.scientistCount() + " scientist" + (s.scientistCount() == 1 ? "" : "s")
+                + (s.vigilanteCount() > 0 ? ", " + s.vigilanteCount() + " vigilante" + (s.vigilanteCount() == 1 ? "" : "s") + " (" + s.vigilanteFreeKills() + " free)" : "");
+        broadcast(Component.text("=== Game Settings ===", NamedTextColor.GOLD));
+        broadcast(Component.text(rolesLine, NamedTextColor.AQUA));
+        broadcast(Component.text("Timers: grace=" + formatDuration(s.graceSeconds())
+                + " (" + (s.graceBlockAllDamage() ? "all dmg off" : "PvP off") + ")"
+                + " | killer CD=" + formatDuration(s.killerCooldownSeconds())
+                + " | innocent CD=" + formatDuration(s.innocentCountdownSeconds()), NamedTextColor.GRAY));
+        broadcast(Component.text("Meetings: every " + formatDuration(s.meetingIntervalSeconds())
+                + " | discussion=" + formatDuration(s.discussionSeconds())
+                + " | vote=" + formatDuration(s.voteSeconds())
+                + " (" + (s.publicVoteMode() ? "public" : "anonymous") + ")"
+                + " | vote voice=" + (s.voteVoice() ? "on" : "muted"), NamedTextColor.GRAY));
+        broadcast(Component.text("Border: " + (int) s.borderStart() + " -> " + (int) s.borderEnd()
+                + " over " + formatDuration(s.borderShrinkSeconds())
+                + " | chat=" + (s.discussionChat() ? "discussion" : "off")
+                + " | announce=" + (s.announceDeaths() ? "on" : "off")
+                + " | combatlog=" + (s.combatLogKills() ? "on (" + s.combatTagSeconds() + "s)" : "off")
+                + " | meetingDC=" + (s.meetingDisconnectKills() ? "on" : "off")
+                + " | Nether/End=" + (s.netherEnabled() ? "on" : "off") + "/" + (s.endEnabled() ? "on" : "off"), NamedTextColor.GRAY));
+        broadcast(Component.text("Check your role handbook in hotbar slot 8 for full details.", NamedTextColor.YELLOW));
+    }
+
     private String roleSubtitle(Role role) {
         return switch (role) {
-            case KILLER -> "Eliminate innocents. Cooldown applies after each kill.";
+            case KILLER -> "Eliminate innocents. Cooldown: " + formatDuration(settings.killerCooldownSeconds()) + ".";
             case DETECTIVE -> "Right-click a player with your book to reveal their role.";
             case DOCTOR -> "Use your shield item or /shield to protect players.";
             case SCIENTIST -> "Use your clock item or /vitals to check vital signs.";

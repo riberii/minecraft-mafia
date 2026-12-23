@@ -1,5 +1,7 @@
 package dev.riberii.mafia.game;
 
+import dev.riberii.mafia.core.GameSettings;
+import dev.riberii.mafia.core.Role;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -48,11 +50,13 @@ import java.util.function.Consumer;
  */
 public final class SpecialItemManager implements Listener {
 
+    public static final int HOTBAR_SLOT_8 = 7;
     public static final int HOTBAR_SLOT_9 = 8;
 
     public static final String TYPE_DETECTIVE_BOOK = "detective_book";
     public static final String TYPE_DOCTOR_SHIELD = "doctor_shield";
     public static final String TYPE_SCIENTIST_VITALS = "scientist_vitals";
+    public static final String TYPE_ROLE_HANDBOOK = "role_handbook";
 
     private final JavaPlugin plugin;
     private final NamespacedKey specialKey;
@@ -130,12 +134,95 @@ public final class SpecialItemManager implements Listener {
         return item;
     }
 
+    public ItemStack createRoleHandbook(Role role, GameSettings s, int totalPlayers) {
+        ItemStack book = new ItemStack(Material.WRITTEN_BOOK);
+        if (book.getItemMeta() instanceof BookMeta meta) {
+            meta.setTitle(role.getDisplayName() + " Guide");
+            meta.setAuthor("Minecraft Mafia");
+            meta.displayName(Component.text(role.getDisplayName() + " Handbook", roleColor(role), TextDecoration.BOLD)
+                    .decoration(TextDecoration.ITALIC, false));
+            meta.lore(List.of(
+                    Component.text("Your private role guide & this game's settings.", NamedTextColor.GRAY)
+                            .decoration(TextDecoration.ITALIC, false),
+                    Component.text("Cannot be dropped or shared.", NamedTextColor.DARK_GRAY)
+                            .decoration(TextDecoration.ITALIC, false)
+            ));
+
+            String page1 = "Your Role: " + role.getDisplayName() + "\n\n" + switch (role) {
+                case KILLER -> "Team: Killer\n\nEliminate innocents using normal survival combat. You do NOT know who the other killers are.\n\nKill Cooldown: "
+                        + GameManager.formatDuration(s.killerCooldownSeconds())
+                        + "\nDuring cooldown, all damage you deal to any player is blocked. You get no message after kills; watch your action bar for remaining cooldown.";
+                case DETECTIVE -> "Team: Innocent\n\nRight-click a living player with your Detective Notebook (slot 9) to see their exact role privately above their head while they stay alive.\n\nReveals: "
+                        + s.detectiveReveals() + "\nYou can write notes in the notebook, but it cannot be signed or dropped.";
+                case DOCTOR -> "Team: Innocent\n\nRight-click your Shield (slot 9) or run /shield to secretly protect players.\n\nShields: "
+                        + s.doctorShields() + " (independent)\n- Cannot shield yourself.\n- Protected players aren't told unless saved.\n- Shield pop teleports them inside the border & consumes 1 shield.\n- Shields vanish if you die.";
+                case SCIENTIST -> "Team: Innocent\n\nRight-click your Vital Signs clock (slot 9) or run /vitals to see who is alive or dead.\n\nNo roles, locations, or causes are shown.\nKeep your clock safe in slot 9!";
+                case VIGILANTE -> "Team: Innocent\n\nEliminate killers using normal survival combat.\n\nFree innocent kills: "
+                        + s.vigilanteFreeKills()
+                        + "\nKilling (or popping a shield on) an innocent won't trigger the countdown until your free kills run out. Killing a killer never uses a charge.";
+                case INNOCENT -> "Team: Innocent\n\nYou have no special ability. Gather, survive, watch who acts suspicious, and vote out the killers at meetings.\n\nKilling another innocent starts a "
+                        + GameManager.formatDuration(s.innocentCountdownSeconds()) + " countdown before death.";
+            };
+
+            String roleCounts = "Game Settings (" + totalPlayers + "p)\n\n"
+                    + "Killers: " + s.killerCount() + "\n"
+                    + "Detectives: " + s.detectiveCount() + " (" + s.detectiveReveals() + " reveals)\n"
+                    + "Doctors: " + s.doctorCount() + " (" + s.doctorShields() + " shields)\n"
+                    + "Scientists: " + s.scientistCount()
+                    + (s.vigilanteCount() > 0 ? "\nVigilantes: " + s.vigilanteCount() + " (" + s.vigilanteFreeKills() + " free)" : "")
+                    + "\n\nWin:\n- Town: all killers dead\n- Killers: >= innocents";
+
+            String timers = "Timers & Border\n\n"
+                    + "Grace: " + GameManager.formatDuration(s.graceSeconds()) + " (" + (s.graceBlockAllDamage() ? "all dmg off" : "PvP off") + ")\n"
+                    + "Killer CD: " + GameManager.formatDuration(s.killerCooldownSeconds()) + "\n"
+                    + "Innocent CD: " + GameManager.formatDuration(s.innocentCountdownSeconds()) + "\n"
+                    + "Meetings: every " + GameManager.formatDuration(s.meetingIntervalSeconds()) + "\n"
+                    + "Discussion: " + GameManager.formatDuration(s.discussionSeconds()) + "\n"
+                    + "Vote: " + GameManager.formatDuration(s.voteSeconds()) + "\n"
+                    + "Border: " + (int) s.borderStart() + " -> " + (int) s.borderEnd() + " (" + GameManager.formatDuration(s.borderShrinkSeconds()) + ")";
+
+            String rules = "Rules & Flags\n\n"
+                    + "Vote mode: " + (s.publicVoteMode() ? "Public" : "Anonymous") + "\n"
+                    + "Vote voice: " + (s.voteVoice() ? "ON" : "Muted") + "\n"
+                    + "Discussion chat: " + (s.discussionChat() ? "ON" : "OFF") + "\n"
+                    + "Death announce: " + (s.announceDeaths() ? "ON" : "OFF") + "\n"
+                    + "Combat log kill: " + (s.combatLogKills() ? "ON (" + s.combatTagSeconds() + "s)" : "OFF") + "\n"
+                    + "Meeting DC kill: " + (s.meetingDisconnectKills() ? "ON" : "OFF") + "\n"
+                    + "Meeting shield: " + (s.meetingShieldPopTeleport() ? "Teleport" : "Stay") + "\n"
+                    + "Nether/End: " + (s.netherEnabled() ? "ON" : "OFF") + "/" + (s.endEnabled() ? "ON" : "OFF");
+
+            meta.setPages(List.of(page1, roleCounts, timers, rules));
+            meta.getPersistentDataContainer().set(specialKey, PersistentDataType.STRING, TYPE_ROLE_HANDBOOK);
+            book.setItemMeta(meta);
+        }
+        return book;
+    }
+
+    private NamedTextColor roleColor(Role role) {
+        return switch (role) {
+            case KILLER -> NamedTextColor.RED;
+            case DETECTIVE -> NamedTextColor.AQUA;
+            case DOCTOR -> NamedTextColor.GREEN;
+            case SCIENTIST -> NamedTextColor.DARK_AQUA;
+            case VIGILANTE -> NamedTextColor.GOLD;
+            case INNOCENT -> NamedTextColor.WHITE;
+        };
+    }
+
+    public void giveInSlot8(Player player, ItemStack item) {
+        giveInSlot(player, HOTBAR_SLOT_8, item);
+    }
+
     public void giveInSlot9(Player player, ItemStack item) {
-        ItemStack existing = player.getInventory().getItem(HOTBAR_SLOT_9);
+        giveInSlot(player, HOTBAR_SLOT_9, item);
+    }
+
+    private void giveInSlot(Player player, int preferredSlot, ItemStack item) {
+        ItemStack existing = player.getInventory().getItem(preferredSlot);
         if (existing == null || existing.getType().isAir()) {
-            player.getInventory().setItem(HOTBAR_SLOT_9, item);
+            player.getInventory().setItem(preferredSlot, item);
         } else {
-            placeSafeIntoInventory(player, item);
+            placeSafeIntoInventory(player, item, preferredSlot);
         }
     }
 
@@ -150,11 +237,16 @@ public final class SpecialItemManager implements Listener {
     }
 
     private void placeSafeIntoInventory(Player player, ItemStack special) {
+        String type = getSpecialType(special);
+        int preferred = TYPE_ROLE_HANDBOOK.equals(type) ? HOTBAR_SLOT_8 : HOTBAR_SLOT_9;
+        placeSafeIntoInventory(player, special, preferred);
+    }
+
+    private void placeSafeIntoInventory(Player player, ItemStack special, int preferredSlot) {
         Inventory inv = player.getInventory();
-        // Prefer slot 9 if empty
-        ItemStack s9 = inv.getItem(HOTBAR_SLOT_9);
-        if (s9 == null || s9.getType().isAir()) {
-            inv.setItem(HOTBAR_SLOT_9, special);
+        ItemStack pref = inv.getItem(preferredSlot);
+        if (pref == null || pref.getType().isAir()) {
+            inv.setItem(preferredSlot, special);
             return;
         }
         // Any empty storage slot (0-35)
@@ -175,7 +267,7 @@ public final class SpecialItemManager implements Listener {
             }
         }
         // Extreme fallback
-        inv.setItem(HOTBAR_SLOT_9, special);
+        inv.setItem(preferredSlot, special);
     }
 
     // --- Event protections ---

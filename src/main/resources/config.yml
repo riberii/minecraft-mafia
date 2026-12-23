@@ -1,6 +1,6 @@
 # Minecraft Mafia configuration
 # config-version tracks one-time default migrations; do not lower it manually.
-config-version: 4
+config-version: 5
 
 roles:
   killer: 5
@@ -78,7 +78,7 @@ sounds:
     volume: 1.0
     pitch: 1.0
 
-# Player-count tiers used by /mafia start auto (does not overwrite manual settings)
+# Long-game auto tiers used by /mafia start auto (does not overwrite manual settings)
 auto-tiers:
   tier1:
     min-players: 6
@@ -86,18 +86,18 @@ auto-tiers:
     killers: 1
     detectives: 1
     doctors: 1
-    scientists: 0
+    scientists: 1
     reveals: 1
     shields: 2
-    border-start: 250
-    border-end: 50
-    border-shrink-minutes: 60
-    grace-minutes: 5
-    killer-cooldown-minutes: 8
+    border-start: 350
+    border-end: 80
+    border-shrink-minutes: 80
+    grace-minutes: 10
+    killer-cooldown-minutes: 7
     innocent-countdown-minutes: 5
-    meeting-interval-minutes: 15
-    discussion-seconds: 120
-    vote-seconds: 30
+    meeting-interval-minutes: 18
+    discussion-seconds: 150
+    vote-seconds: 45
   tier2:
     min-players: 9
     max-players: 12
@@ -107,14 +107,14 @@ auto-tiers:
     scientists: 1
     reveals: 2
     shields: 2
-    border-start: 400
-    border-end: 60
+    border-start: 450
+    border-end: 90
     border-shrink-minutes: 90
-    grace-minutes: 7
-    killer-cooldown-minutes: 10
+    grace-minutes: 10
+    killer-cooldown-minutes: 9
     innocent-countdown-minutes: 5
-    meeting-interval-minutes: 20
-    discussion-seconds: 150
+    meeting-interval-minutes: 18
+    discussion-seconds: 180
     vote-seconds: 45
   tier3:
     min-players: 13
@@ -125,15 +125,15 @@ auto-tiers:
     scientists: 1
     reveals: 2
     shields: 2
-    border-start: 500
-    border-end: 75
-    border-shrink-minutes: 120
-    grace-minutes: 8
+    border-start: 550
+    border-end: 100
+    border-shrink-minutes: 100
+    grace-minutes: 10
     killer-cooldown-minutes: 10
     innocent-countdown-minutes: 5
-    meeting-interval-minutes: 20
-    discussion-seconds: 180
-    vote-seconds: 45
+    meeting-interval-minutes: 17
+    discussion-seconds: 210
+    vote-seconds: 60
   tier4:
     min-players: 18
     max-players: 23
@@ -144,13 +144,13 @@ auto-tiers:
     reveals: 2
     shields: 2
     border-start: 700
-    border-end: 100
-    border-shrink-minutes: 150
+    border-end: 110
+    border-shrink-minutes: 100
     grace-minutes: 10
-    killer-cooldown-minutes: 12
+    killer-cooldown-minutes: 11
     innocent-countdown-minutes: 5
-    meeting-interval-minutes: 20
-    discussion-seconds: 180
+    meeting-interval-minutes: 15
+    discussion-seconds: 210
     vote-seconds: 60
   tier5:
     min-players: 24
@@ -161,14 +161,14 @@ auto-tiers:
     scientists: 1
     reveals: 2
     shields: 2
-    border-start: 900
-    border-end: 120
-    border-shrink-minutes: 180
+    border-start: 800
+    border-end: 130
+    border-shrink-minutes: 110
     grace-minutes: 10
-    killer-cooldown-minutes: 12
+    killer-cooldown-minutes: 11
     innocent-countdown-minutes: 5
-    meeting-interval-minutes: 20
-    discussion-seconds: 210
+    meeting-interval-minutes: 14
+    discussion-seconds: 240
     vote-seconds: 60
 
 # Saved spawn / meeting circle center (set with /mafia setspawn)

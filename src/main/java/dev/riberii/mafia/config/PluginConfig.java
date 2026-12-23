@@ -46,7 +46,7 @@ public final class PluginConfig {
         }
     }
 
-    private static final int CURRENT_CONFIG_VERSION = 4;
+    private static final int CURRENT_CONFIG_VERSION = 5;
 
     private final JavaPlugin plugin;
     private final Map<UUID, String> players = new LinkedHashMap<>();
@@ -111,6 +111,14 @@ public final class PluginConfig {
             if (!cfg.contains("auto-tiers")) {
                 writeDefaultAutoTiers(cfg);
             }
+            changed = true;
+        }
+
+        if (version < 5) {
+            // Replace auto-tiers with the long-game auto tier table
+            cfg.set("auto-tiers", null);
+            writeDefaultAutoTiers(cfg);
+            plugin.getLogger().info("Migrated config.yml: replaced auto-tiers with long-game auto tiers.");
             changed = true;
         }
 

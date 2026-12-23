@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Player-count tiers used by {@code /mafia start auto}.
+ * Long-game player-count tiers used by {@code /mafia start auto}.
  * Refuses games outside [6, 30]. Experimental role (Vigilante) is always 0 in auto.
  */
 public final class AutoConfigTable {
@@ -34,11 +34,11 @@ public final class AutoConfigTable {
     }
 
     public static final List<Tier> DEFAULT_TIERS = List.of(
-            new Tier(6, 8,   1, 1, 1, 0, 1, 2, 250, 50,  60,  5,  8, 5, 15, 120, 30),
-            new Tier(9, 12,  2, 1, 1, 1, 2, 2, 400, 60,  90,  7, 10, 5, 20, 150, 45),
-            new Tier(13, 17, 3, 1, 1, 1, 2, 2, 500, 75,  120, 8, 10, 5, 20, 180, 45),
-            new Tier(18, 23, 4, 2, 1, 1, 2, 2, 700, 100, 150, 10, 12, 5, 20, 180, 60),
-            new Tier(24, 30, 5, 2, 2, 1, 2, 2, 900, 120, 180, 10, 12, 5, 20, 210, 60)
+            new Tier(6, 8,   1, 1, 1, 1, 1, 2, 350, 80,  80,  10,  7, 5, 18, 150, 45),
+            new Tier(9, 12,  2, 1, 1, 1, 2, 2, 450, 90,  90,  10,  9, 5, 18, 180, 45),
+            new Tier(13, 17, 3, 1, 1, 1, 2, 2, 550, 100, 100, 10, 10, 5, 17, 210, 60),
+            new Tier(18, 23, 4, 2, 1, 1, 2, 2, 700, 110, 100, 10, 11, 5, 15, 210, 60),
+            new Tier(24, 30, 5, 2, 2, 1, 2, 2, 800, 130, 110, 10, 11, 5, 14, 240, 60)
     );
 
     public static final int MIN_AUTO_PLAYERS = 6;

@@ -19,13 +19,14 @@ Dec 23, 2026. This file reflects the latest implemented design.
 | Innocent | Everyone else | No ability. |
 
 ## Auto Mode (`/mafia start auto`)
-Selects settings from online listed player count (`6–8`, `9–12`, `13–17`, `18–23`, `24–30`) without overwriting manual settings. Refuses `< 6` or `> 30`. Vigilante is always `0`. Combat tag stays as configured. Editable in `config.yml` under `auto-tiers`.
+Selects **long-game** settings from online listed player count (`6–8`, `9–12`, `13–17`, `18–23`, `24–30`) without overwriting manual settings. Refuses `< 6` or `> 30`. Vigilante is always `0`. Combat tag stays as configured. Editable in `config.yml` under `auto-tiers`.
 
 ## Key Rules
 - **Grace period:** Blocks **all** damage by default (`grace-block-mode: all`).
 - **Dimensions:** Nether and End disabled by default (`/mafia dimension <nether|end> <on|off>`). When enabled, portals link to the current game world's own dimensions.
 - **Op safety:** Alive game participants lose op and cannot run `/mafia` even with permissions. Persisted in `suspended-ops.yml`. Restored on death, game stop, server shutdown, or next startup after crash. Spectators keep op; console can always moderate.
-- **Special items:** Detective notebook, Doctor shield, and Scientist vitals spawn in hotbar slot 9 (index 8). Protected against dropping, containers, item frames, armor stands, and signing (notebook). Vanish on death and never drop.
+- **Start settings & role handbook (slot 8 / index 7):** Every game broadcasts all active settings (without leaking roles). Killers see their exact kill cooldown both at start and live on their action bar while on cooldown. Every player receives a private, protected role-specific handbook in hotbar slot 8 containing their role guide and the exact game settings.
+- **Special items:** Detective notebook, Doctor shield, and Scientist vitals spawn in hotbar slot 9 (index 8). Role handbooks (slot 8) and special items (slot 9) are protected against dropping, containers, item frames, armor stands, and signing (notebook). Vanish on death and never drop.
 - **Safe teleports & meeting platform:** Flat, protected circular platform built at spawn fitting 30 players. Unique safe spots with solid ground, 2 blocks headroom, no liquids/hazards for every teleport.
 - **Voting:** Public by default (`/mafia votemode <public|anonymous>`). Public mode opens a results menu showing who voted for whom and spawns floating text (`→ Name` / `→ Skip`) above each voter for 10 seconds. Voted-out players are teleported to center and executed with a non-damaging lightning effect.
 - **Voice during voting:** Living voice stays ON during both discussion and voting by default (`/mafia votevoice <on|off>`).

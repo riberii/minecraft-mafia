@@ -11,7 +11,7 @@ For the player-facing rules book, see [HANDBOOK.md](HANDBOOK.md) (also distribut
 
 1. Copy `build/libs/minecraft-mafia-1.0.0.jar` into your server's `plugins/` folder.
 2. *(Recommended)* Install **Simple Voice Chat** on the server and have players install the matching client mod (open UDP port `24454`). The plugin also runs cleanly without it.
-3. Start the server once to generate `plugins/MinecraftMafia/config.yml` (`config-version: 4`). Older configs auto-migrate (`grace-block-mode` → `all`, new roles/flags/auto-tiers added).
+3. Start the server once to generate `plugins/MinecraftMafia/config.yml` (`config-version: 5`). Older configs auto-migrate (`grace-block-mode` → `all`, new roles/flags, and long-game `auto-tiers` updated).
 4. Grant moderators `mafia.admin` (op by default).
 
 > **Note on Op Safety:** While a game is active, alive participants automatically have their op suspended (saved to `suspended-ops.yml` so crashes cannot lose it) and are blocked from running `/mafia` even if they have the permission node. Op is restored on death, `/mafia stop`, server shutdown, or next startup after a crash. Spectators keep op and console can always moderate.
@@ -24,24 +24,24 @@ For the player-facing rules book, see [HANDBOOK.md](HANDBOOK.md) (also distribut
 - **`/mafia start`** — Uses your manual settings (any player count >= 1).
 - **`/mafia start test`** — Uses short `test-timers` (any player count >= 1).
 
-### Auto Mode Table (editable under `auto-tiers` in `config.yml`)
+### Long-Game Auto Mode Table (editable under `auto-tiers` in `config.yml`)
 
 | Setting | 6–8 | 9–12 | 13–17 | 18–23 | 24–30 |
 |---|---|---|---|---|---|
 | Killers | 1 | 2 | 3 | 4 | 5 |
 | Detectives | 1 | 1 | 1 | 2 | 2 |
 | Doctors | 1 | 1 | 1 | 1 | 2 |
-| Scientists | 0 | 1 | 1 | 1 | 1 |
+| Scientists | 1 | 1 | 1 | 1 | 1 |
 | Reveals per detective | 1 | 2 | 2 | 2 | 2 |
 | Shields per doctor | 2 | 2 | 2 | 2 | 2 |
-| Border start → end | 250 → 50 | 400 → 60 | 500 → 75 | 700 → 100 | 900 → 120 |
-| Border shrink (min) | 60 | 90 | 120 | 150 | 180 |
-| Grace (min) | 5 | 7 | 8 | 10 | 10 |
-| Killer cooldown (min) | 8 | 10 | 10 | 12 | 12 |
+| Border start → end | 350 → 80 | 450 → 90 | 550 → 100 | 700 → 110 | 800 → 130 |
+| Border shrink (min) | 80 | 90 | 100 | 100 | 110 |
+| Grace (min) | 10 | 10 | 10 | 10 | 10 |
+| Killer cooldown (min) | 7 | 9 | 10 | 11 | 11 |
 | Innocent countdown (min) | 5 | 5 | 5 | 5 | 5 |
-| Time between meetings (min) | 15 | 20 | 20 | 20 | 20 |
-| Discussion (sec) | 120 | 150 | 180 | 180 | 210 |
-| Vote (sec) | 30 | 45 | 45 | 60 | 60 |
+| Time between meetings (min) | 18 | 18 | 17 | 15 | 14 |
+| Discussion (sec) | 150 | 180 | 210 | 210 | 240 |
+| Vote (sec) | 45 | 45 | 60 | 60 | 60 |
 
 ---
 
@@ -128,6 +128,7 @@ For the player-facing rules book, see [HANDBOOK.md](HANDBOOK.md) (also distribut
 
 ## 6. Key Gameplay Details
 
+- **Role handbook (slot 8 / index 7) & start settings broadcast:** Every player receives a private, role-specific handbook written book in hotbar slot 8 containing their exact role guide (including a killer's exact cooldown) and all settings for the current game. A settings summary is also broadcast in chat at game start (no roles leaked). Like role items, role handbooks cannot be dropped, stored, framed, or dropped on death.
 - **Role items (slot 9 / index 8):** Detective Notebook (`WRITABLE_BOOK`), Doctor Shield (`SHIELD`), and Scientist Vital Signs (`CLOCK`). Cannot be dropped (returns to an empty slot; if full, swaps into a non-hotbar slot and drops that item), cannot be put into containers, item frames, or armor stands, and the Detective Notebook cannot be signed. All role items vanish on death and never drop.
 - **Meeting platform & safe teleports:** A flat, protected circular platform fitting 30 players is built at spawn (protected from breaking, placing, explosions, fire, and liquids). Every plugin teleport uses safe ground + 2 blocks headroom + unique spot checking.
 - **Meeting corpses:** Floating name labels above all corpses are removed when a meeting is called; head blocks stay.
