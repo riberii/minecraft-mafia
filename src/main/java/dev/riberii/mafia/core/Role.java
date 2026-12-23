@@ -4,6 +4,8 @@ public enum Role {
     KILLER("Killer", "killer"),
     DETECTIVE("Detective", "innocent"),
     DOCTOR("Doctor", "innocent"),
+    SCIENTIST("Scientist", "innocent"),
+    VIGILANTE("Vigilante", "innocent"),
     INNOCENT("Innocent", "innocent");
 
     private final String displayName;

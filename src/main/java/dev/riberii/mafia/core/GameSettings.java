@@ -2,6 +2,7 @@ package dev.riberii.mafia.core;
 
 public record GameSettings(
         boolean testMode,
+        boolean autoMode,
         long graceSeconds,
         long killerCooldownSeconds,
         long innocentCountdownSeconds,
@@ -16,18 +17,27 @@ public record GameSettings(
         int killerCount,
         int detectiveCount,
         int doctorCount,
+        int scientistCount,
+        int vigilanteCount,
         int detectiveReveals,
         int doctorShields,
+        int vigilanteFreeKills,
         boolean graceBlockAllDamage,
         boolean meetingShieldPopTeleport,
         boolean announceDeaths,
-        boolean discussionChat
+        boolean discussionChat,
+        boolean voteVoice,
+        boolean publicVoteMode,
+        boolean meetingDisconnectKills,
+        boolean combatLogKills,
+        boolean netherEnabled,
+        boolean endEnabled
 ) {
     public int minPlayers() {
-        return 1;
+        return autoMode ? AutoConfigTable.MIN_AUTO_PLAYERS : 1;
     }
 
     public int maxPlayers() {
-        return Integer.MAX_VALUE;
+        return autoMode ? AutoConfigTable.MAX_AUTO_PLAYERS : Integer.MAX_VALUE;
     }
 }

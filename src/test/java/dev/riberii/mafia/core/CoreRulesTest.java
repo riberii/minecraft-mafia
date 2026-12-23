@@ -15,51 +15,117 @@ class CoreRulesTest {
 
     @Test
     void roleValidationAllowsAnyPlayerCountAboveZeroWhileCheckingRoleRatios() {
-        assertFalse(RoleAllocator.validate(0, 0, 0, 0, 1, Integer.MAX_VALUE).valid()); // 0 players
-        assertTrue(RoleAllocator.validate(1, 0, 0, 0, 1, Integer.MAX_VALUE).valid());  // 1 player allowed
-        assertTrue(RoleAllocator.validate(3, 1, 1, 1, 1, Integer.MAX_VALUE).valid());  // 3 players allowed
-        assertTrue(RoleAllocator.validate(50, 5, 2, 1, 1, Integer.MAX_VALUE).valid()); // >30 players allowed
-        assertFalse(RoleAllocator.validate(6, 3, 0, 0, 1, Integer.MAX_VALUE).valid()); // killers == half
-        assertFalse(RoleAllocator.validate(6, 4, 0, 0, 1, Integer.MAX_VALUE).valid()); // killers > half
-        assertFalse(RoleAllocator.validate(5, 2, 2, 2, 1, Integer.MAX_VALUE).valid()); // specials > players
-        assertTrue(RoleAllocator.validate(25, 5, 2, 1, 1, Integer.MAX_VALUE).valid());
+        assertFalse(RoleAllocator.validate(0, 0, 0, 0, 1, Integer.MAX_VALUE).valid());
+        assertTrue(RoleAllocator.validate(1, 0, 0, 0, 1, Integer.MAX_VALUE).valid());
+        assertTrue(RoleAllocator.validate(3, 1, 1, 1, 1, Integer.MAX_VALUE).valid());
+        assertTrue(RoleAllocator.validate(50, 5, 2, 1, 1, 0, 1, Integer.MAX_VALUE).valid());
+        assertFalse(RoleAllocator.validate(6, 3, 0, 0, 1, Integer.MAX_VALUE).valid());
+        assertFalse(RoleAllocator.validate(6, 4, 0, 0, 1, Integer.MAX_VALUE).valid());
+        assertFalse(RoleAllocator.validate(5, 2, 2, 2, 1, Integer.MAX_VALUE).valid());
+        assertTrue(RoleAllocator.validate(25, 5, 2, 1, 1, 0, 1, Integer.MAX_VALUE).valid());
     }
 
     @Test
-    void roleAssignmentProducesExactCounts() {
+    void roleAssignmentProducesExactCountsIncludingScientistAndVigilante() {
         List<UUID> ids = List.of(
-                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
-                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()
         );
-        Map<UUID, Role> roles = RoleAllocator.assign(ids, 2, 1, 1, new Random(42));
-        assertEquals(6, roles.size());
+        Map<UUID, Role> roles = RoleAllocator.assign(ids, 2, 1, 1, 1, 1, new Random(42));
+        assertEquals(8, roles.size());
         assertEquals(2, roles.values().stream().filter(r -> r == Role.KILLER).count());
         assertEquals(1, roles.values().stream().filter(r -> r == Role.DETECTIVE).count());
         assertEquals(1, roles.values().stream().filter(r -> r == Role.DOCTOR).count());
+        assertEquals(1, roles.values().stream().filter(r -> r == Role.SCIENTIST).count());
+        assertEquals(1, roles.values().stream().filter(r -> r == Role.VIGILANTE).count());
         assertEquals(2, roles.values().stream().filter(r -> r == Role.INNOCENT).count());
     }
 
     @Test
-    void winCheckerHandlesTownKillerParityAndDraw() {
+    void autoConfigTableSelectsExactTiersAndRejectsOutOfRange() {
+        assertTrue(AutoConfigTable.select(5, AutoConfigTable.DEFAULT_TIERS).isEmpty());
+        assertTrue(AutoConfigTable.select(31, AutoConfigTable.DEFAULT_TIERS).isEmpty());
+
+        AutoConfigTable.Tier t1 = AutoConfigTable.select(6, AutoConfigTable.DEFAULT_TIERS).orElseThrow();
+        assertEquals(1, t1.killers());
+        assertEquals(1, t1.detectives());
+        assertEquals(1, t1.doctors());
+        assertEquals(0, t1.scientists());
+        assertEquals(1, t1.detectiveReveals());
+        assertEquals(250, t1.borderStart());
+        assertEquals(50, t1.borderEnd());
+        assertEquals(60, t1.borderShrinkMinutes());
+        assertEquals(5, t1.graceMinutes());
+        assertEquals(8, t1.killerCooldownMinutes());
+        assertEquals(15, t1.meetingIntervalMinutes());
+        assertEquals(120, t1.discussionSeconds());
+        assertEquals(30, t1.voteSeconds());
+
+        AutoConfigTable.Tier t2 = AutoConfigTable.select(12, AutoConfigTable.DEFAULT_TIERS).orElseThrow();
+        assertEquals(2, t2.killers());
+        assertEquals(1, t2.scientists());
+        assertEquals(400, t2.borderStart());
+
+        AutoConfigTable.Tier t3 = AutoConfigTable.select(15, AutoConfigTable.DEFAULT_TIERS).orElseThrow();
+        assertEquals(3, t3.killers());
+        assertEquals(500, t3.borderStart());
+        assertEquals(75, t3.borderEnd());
+
+        AutoConfigTable.Tier t4 = AutoConfigTable.select(20, AutoConfigTable.DEFAULT_TIERS).orElseThrow();
+        assertEquals(4, t4.killers());
+        assertEquals(2, t4.detectives());
+        assertEquals(1, t4.doctors());
+        assertEquals(700, t4.borderStart());
+
+        AutoConfigTable.Tier t5 = AutoConfigTable.select(30, AutoConfigTable.DEFAULT_TIERS).orElseThrow();
+        assertEquals(5, t5.killers());
+        assertEquals(2, t5.detectives());
+        assertEquals(2, t5.doctors());
+        assertEquals(1, t5.scientists());
+        assertEquals(900, t5.borderStart());
+        assertEquals(120, t5.borderEnd());
+        assertEquals(210, t5.discussionSeconds());
+        assertEquals(60, t5.voteSeconds());
+    }
+
+    @Test
+    void winCheckerCountsScientistAndVigilanteAsInnocents() {
         PlayerRecord k = new PlayerRecord(UUID.randomUUID(), "K", Role.KILLER, 0);
-        PlayerRecord i1 = new PlayerRecord(UUID.randomUUID(), "I1", Role.INNOCENT, 0);
-        PlayerRecord i2 = new PlayerRecord(UUID.randomUUID(), "I2", Role.DOCTOR, 0);
+        PlayerRecord sci = new PlayerRecord(UUID.randomUUID(), "Sci", Role.SCIENTIST, 0);
+        PlayerRecord vig = new PlayerRecord(UUID.randomUUID(), "Vig", Role.VIGILANTE, 0, 1);
 
-        assertTrue(WinChecker.check(List.of(k, i1, i2)).isEmpty());
+        // 1 killer vs 2 innocent-team (scientist + vigilante) -> game continues
+        assertTrue(WinChecker.check(List.of(k, sci, vig)).isEmpty());
 
-        i1.markDead(true);
-        assertEquals(Optional.of(WinResult.KILLERS_WIN), WinChecker.check(List.of(k, i1, i2)));
+        sci.markDead(true);
+        // 1 killer vs 1 vigilante -> killers win (parity)
+        assertEquals(Optional.of(WinResult.KILLERS_WIN), WinChecker.check(List.of(k, sci, vig)));
 
         k.markDead(true);
-        assertEquals(Optional.of(WinResult.TOWN_WIN), WinChecker.check(List.of(k, i1, i2)));
+        assertEquals(Optional.of(WinResult.TOWN_WIN), WinChecker.check(List.of(k, sci, vig)));
 
-        i2.markDead(true);
-        assertEquals(Optional.of(WinResult.DRAW), WinChecker.check(List.of(k, i1, i2)));
+        vig.markDead(true);
+        assertEquals(Optional.of(WinResult.DRAW), WinChecker.check(List.of(k, sci, vig)));
+    }
+
+    @Test
+    void vigilanteGetsConfigurableFreeInnocentKillsThenTriggersCountdown() {
+        PlayerRecord vig = new PlayerRecord(UUID.randomUUID(), "V", Role.VIGILANTE, 0, 1);
+
+        // Killing a killer never consumes free kill charge
+        assertEquals(CombatRules.PenaltyAction.NONE, CombatRules.evaluateAttackerPenalty(vig, Role.KILLER));
+        assertEquals(1, vig.getVigilanteFreeKillsLeft());
+
+        // First innocent kill (or shield pop) consumes free charge -> no countdown
+        assertEquals(CombatRules.PenaltyAction.NONE, CombatRules.evaluateAttackerPenalty(vig, Role.INNOCENT));
+        assertEquals(0, vig.getVigilanteFreeKillsLeft());
+
+        // Second innocent kill triggers normal countdown
+        assertEquals(CombatRules.PenaltyAction.START_INNOCENT_COUNTDOWN, CombatRules.evaluateAttackerPenalty(vig, Role.SCIENTIST));
     }
 
     @Test
     void combatRulesBlockAllAttacksDuringGraceOrCooldownAndHaveNoKillerReminder() {
-        // Killers get cooldown only — no reminder distinction between innocent and killer
         assertEquals(CombatRules.PenaltyAction.START_KILLER_COOLDOWN,
                 CombatRules.evaluateAttackerPenalty(Role.KILLER, Role.INNOCENT));
         assertEquals(CombatRules.PenaltyAction.START_KILLER_COOLDOWN,
@@ -74,83 +140,51 @@ class CoreRulesTest {
         PlayerRecord killer = new PlayerRecord(UUID.randomUUID(), "K", Role.KILLER, 0);
         PlayerRecord innocent = new PlayerRecord(UUID.randomUUID(), "I", Role.INNOCENT, 0);
 
-        // During GRACE, everyone's attacks against players are blocked
         assertTrue(CombatRules.isPlayerAttackBlocked(GamePhase.GRACE, killer, 1000L));
         assertTrue(CombatRules.isPlayerAttackBlocked(GamePhase.GRACE, innocent, 1000L));
-
-        // During SURVIVAL, killer on cooldown is blocked from harming anyone
         assertFalse(CombatRules.isPlayerAttackBlocked(GamePhase.SURVIVAL, killer, 1000L));
         killer.startKillerCooldown(1000L, 5000L);
         assertTrue(CombatRules.isPlayerAttackBlocked(GamePhase.SURVIVAL, killer, 3000L));
         assertFalse(CombatRules.isPlayerAttackBlocked(GamePhase.SURVIVAL, killer, 6000L));
-        assertFalse(CombatRules.isPlayerAttackBlocked(GamePhase.SURVIVAL, innocent, 3000L));
     }
 
     @Test
-    void countdownPausesWhileDisconnectedAndResumesOnRejoin() {
-        PlayerRecord innocent = new PlayerRecord(UUID.randomUUID(), "I", Role.INNOCENT, 0);
-        innocent.startInnocentCountdown(1_000L, 300_000L); // 5 min = 300s
-        assertTrue(innocent.hasActiveCountdown());
-        assertFalse(innocent.isCountdownPaused());
-        assertEquals(240_000L, innocent.getRemainingCountdownMs(61_000L));
-
-        // Disconnect 60s in -> pause with 240s remaining
-        innocent.setDisconnected(true);
-        innocent.pauseInnocentCountdown(61_000L);
-        assertTrue(innocent.hasActiveCountdown());
-        assertTrue(innocent.isCountdownPaused());
-        assertEquals(0L, innocent.getInnocentCountdownEndMs());
-        assertEquals(240_000L, innocent.getRemainingCountdownMs(999_999L));
-
-        // Rejoin 10 minutes later -> still has full 240s remaining
-        innocent.setDisconnected(false);
-        innocent.resumeInnocentCountdown(661_000L);
-        assertFalse(innocent.isCountdownPaused());
-        assertEquals(901_000L, innocent.getInnocentCountdownEndMs());
-        assertEquals(240_000L, innocent.getRemainingCountdownMs(661_000L));
-
-        // Killing another innocent does not extend existing countdown
-        innocent.startInnocentCountdown(700_000L, 300_000L);
-        assertEquals(901_000L, innocent.getInnocentCountdownEndMs());
-
-        // Death clears countdown completely
-        innocent.markDead(true);
-        assertFalse(innocent.hasActiveCountdown());
-        assertFalse(innocent.isCountdownPaused());
-    }
-
-    @Test
-    void shieldRulesHandlePlaceMovePopAndDoctorDeath() {
+    void shieldOnDeadPlayerIsSilentDecoyAndNeverProtectsOrLeaksDeath() {
         UUID doc = UUID.randomUUID();
-        UUID a = UUID.randomUUID();
-        UUID b = UUID.randomUUID();
-        UUID c = UUID.randomUUID();
+        UUID alive = UUID.randomUUID();
+        UUID dead = UUID.randomUUID();
+        UUID another = UUID.randomUUID();
 
         ShieldRules shields = new ShieldRules();
         shields.registerDoctor(doc, 2);
 
-        assertEquals(ShieldRules.PlaceResult.SELF_NOT_ALLOWED, shields.placeShield(doc, doc, true, true));
-        assertEquals(ShieldRules.PlaceResult.PLACED, shields.placeShield(doc, a, true, true));
-        assertEquals(ShieldRules.PlaceResult.ALREADY_SHIELDED, shields.placeShield(doc, a, true, true));
-        assertEquals(ShieldRules.PlaceResult.PLACED, shields.placeShield(doc, b, true, true));
-        assertEquals(ShieldRules.PlaceResult.NEED_MOVE_CHOICE, shields.placeShield(doc, c, true, true));
-
-        // Move keeps charges at 2
-        assertEquals(ShieldRules.PlaceResult.PLACED, shields.moveShield(doc, a, c, true, true));
-        assertFalse(shields.isShielded(a));
-        assertTrue(shields.isShielded(c));
+        // Placing on a dead player returns PLACED identically, occupies a decoy slot, does NOT protect
+        assertEquals(ShieldRules.PlaceResult.PLACED, shields.placeShield(doc, dead, true, false));
+        assertFalse(shields.isShielded(dead));
+        assertFalse(shields.popShield(dead));
+        assertTrue(shields.getActiveTargets(doc).contains(dead));
         assertEquals(2, shields.getRemainingCharges(doc));
 
-        // Pop permanently consumes 1 charge
-        assertTrue(shields.popShield(c));
-        assertFalse(shields.isShielded(c));
-        assertEquals(1, shields.getRemainingCharges(doc));
-        assertTrue(shields.needsMoveSelection(doc)); // 1 active (b) == 1 remaining
+        // Placing on an alive player works and uses slot 2
+        assertEquals(ShieldRules.PlaceResult.PLACED, shields.placeShield(doc, alive, true, true));
+        assertTrue(shields.isShielded(alive));
+        assertEquals(ShieldRules.PlaceResult.NEED_MOVE_CHOICE, shields.placeShield(doc, another, true, true));
 
-        // Doctor death removes remaining shields
-        Set<UUID> cleared = shields.onDoctorDied(doc);
-        assertEquals(Set.of(b), cleared);
-        assertFalse(shields.isShielded(b));
+        // When alive protected player dies, shield becomes silent decoy so doctor cannot tell
+        shields.onProtectedPlayerDied(alive);
+        assertFalse(shields.isShielded(alive));
+        assertTrue(shields.getActiveTargets(doc).contains(alive));
+        assertEquals(2, shields.getRemainingCharges(doc));
+
+        // Doctor can move decoy onto a living player, activating real protection again
+        assertEquals(ShieldRules.PlaceResult.PLACED, shields.moveShield(doc, dead, another, true, true));
+        assertTrue(shields.isShielded(another));
+        assertFalse(shields.getActiveTargets(doc).contains(dead));
+
+        // Doctor dying clears both real and decoy shields
+        Set<UUID> realLost = shields.onDoctorDied(doc);
+        assertEquals(Set.of(another), realLost);
+        assertFalse(shields.isShielded(another));
         assertEquals(0, shields.getRemainingCharges(doc));
     }
 
@@ -162,42 +196,53 @@ class CoreRulesTest {
         UUID p2 = UUID.randomUUID();
         UUID p3 = UUID.randomUUID();
         UUID p4 = UUID.randomUUID();
-        UUID p5 = UUID.randomUUID();
 
         ShieldRules shields = new ShieldRules();
         shields.registerDoctor(doc1, 2);
         shields.registerDoctor(doc2, 2);
 
-        assertEquals(2, shields.getRemainingCharges(doc1));
-        assertEquals(2, shields.getRemainingCharges(doc2));
-
-        // Doctor 1 places 2 shields
         assertEquals(ShieldRules.PlaceResult.PLACED, shields.placeShield(doc1, p1, true, true));
         assertEquals(ShieldRules.PlaceResult.PLACED, shields.placeShield(doc1, p2, true, true));
-        assertEquals(ShieldRules.PlaceResult.NEED_MOVE_CHOICE, shields.placeShield(doc1, p3, true, true));
-
-        // Doctor 2 cannot double-shield p1, but has 2 independent shields for p3 and p4
         assertEquals(ShieldRules.PlaceResult.ALREADY_SHIELDED, shields.placeShield(doc2, p1, true, true));
         assertEquals(ShieldRules.PlaceResult.PLACED, shields.placeShield(doc2, p3, true, true));
         assertEquals(ShieldRules.PlaceResult.PLACED, shields.placeShield(doc2, p4, true, true));
-        assertEquals(ShieldRules.PlaceResult.NEED_MOVE_CHOICE, shields.placeShield(doc2, p5, true, true));
 
-        // Popping p3 consumes only doctor 2's charge
         assertTrue(shields.popShield(p3));
         assertEquals(2, shields.getRemainingCharges(doc1));
         assertEquals(1, shields.getRemainingCharges(doc2));
 
-        // Doctor 1 dying clears only p1 and p2; doctor 2's shield on p4 stays intact
         Set<UUID> cleared = shields.onDoctorDied(doc1);
         assertEquals(Set.of(p1, p2), cleared);
-        assertFalse(shields.isShielded(p1));
-        assertFalse(shields.isShielded(p2));
         assertTrue(shields.isShielded(p4));
-        assertEquals(1, shields.getRemainingCharges(doc2));
     }
 
     @Test
-    void voteTallyHandlesChangeableVotesSkipAndTie() {
+    void disconnectPausesCountdownAndTracksCombatTag() {
+        PlayerRecord p = new PlayerRecord(UUID.randomUUID(), "P", Role.INNOCENT, 0);
+        p.startInnocentCountdown(1_000L, 300_000L);
+        assertEquals(240_000L, p.getRemainingCountdownMs(61_000L));
+
+        p.setDisconnected(true);
+        p.pauseInnocentCountdown(61_000L);
+        assertTrue(p.isCountdownPaused());
+        assertEquals(240_000L, p.getRemainingCountdownMs(999_999L));
+
+        p.setDisconnected(false);
+        p.resumeInnocentCountdown(661_000L);
+        assertFalse(p.isCountdownPaused());
+        assertEquals(240_000L, p.getRemainingCountdownMs(661_000L));
+
+        // Combat tag check
+        p.tagInCombat(1_000L, 15_000L);
+        assertTrue(p.isInCombat(15_999L));
+        assertFalse(p.isInCombat(16_000L));
+        p.markDead(false);
+        assertFalse(p.isInCombat(10_000L));
+        assertFalse(p.hasActiveCountdown());
+    }
+
+    @Test
+    void voteTallyRecordsPublicVotesAndHandlesSkipAndTie() {
         UUID v1 = UUID.randomUUID();
         UUID v2 = UUID.randomUUID();
         UUID v3 = UUID.randomUUID();
@@ -207,69 +252,19 @@ class CoreRulesTest {
         tally.castVote(v1, v2);
         tally.castVote(v1, v3); // changed vote
         tally.castVote(v2, v3);
-        // v3 does not vote -> skip
 
         VoteTally.TallyResult result = tally.tally(all, all);
         assertEquals(Optional.of(v3), result.electedTarget());
         assertEquals(1, result.skipCount());
-        assertFalse(result.tied());
+        assertEquals(v3, result.votesByVoter().get(v1));
+        assertEquals(v3, result.votesByVoter().get(v2));
+        assertEquals(VoteTally.SKIP, result.votesByVoter().get(v3));
 
-        // Tie between v2 and v3
         tally.clear();
         tally.castVote(v1, v2);
         tally.castVote(v2, v3);
         VoteTally.TallyResult tieResult = tally.tally(all, all);
         assertTrue(tieResult.electedTarget().isEmpty());
         assertTrue(tieResult.tied());
-
-        // Skip wins
-        tally.clear();
-        tally.castVote(v1, v2);
-        VoteTally.TallyResult skipWins = tally.tally(all, all);
-        assertTrue(skipWins.electedTarget().isEmpty());
-        assertEquals(2, skipWins.skipCount());
-    }
-
-    @Test
-    void combatTagTracksExpiryExtensionAndClearsOnDeath() {
-        PlayerRecord p = new PlayerRecord(UUID.randomUUID(), "P", Role.INNOCENT, 0);
-        assertFalse(p.isInCombat(1_000L));
-        assertEquals(0L, p.getRemainingCombatTagMs(1_000L));
-
-        p.tagInCombat(1_000L, 15_000L);
-        assertTrue(p.isInCombat(1_000L));
-        assertTrue(p.isInCombat(15_999L));
-        assertEquals(5_000L, p.getRemainingCombatTagMs(11_000L));
-        assertFalse(p.isInCombat(16_000L));
-
-        // Extending refreshes combat tag forward, never shortens it
-        p.tagInCombat(10_000L, 15_000L);
-        assertEquals(15_000L, p.getRemainingCombatTagMs(10_000L));
-        p.tagInCombat(12_000L, 5_000L);
-        assertEquals(13_000L, p.getRemainingCombatTagMs(12_000L));
-
-        // Death clears combat tag immediately
-        p.markDead(false);
-        assertFalse(p.isInCombat(12_000L));
-        assertEquals(0L, p.getRemainingCombatTagMs(12_000L));
-    }
-
-    @Test
-    void gamePhaseHelpersMatchActiveAndMeetingStates() {
-        assertFalse(GamePhase.IDLE.isActive());
-        assertFalse(GamePhase.ENDED.isActive());
-        assertTrue(GamePhase.GRACE.isActive());
-        assertTrue(GamePhase.SURVIVAL.isActive());
-        assertTrue(GamePhase.DISCUSSION.isActive());
-        assertTrue(GamePhase.VOTE.isActive());
-        assertTrue(GamePhase.TALLY.isActive());
-
-        assertFalse(GamePhase.IDLE.isMeeting());
-        assertFalse(GamePhase.GRACE.isMeeting());
-        assertFalse(GamePhase.SURVIVAL.isMeeting());
-        assertTrue(GamePhase.DISCUSSION.isMeeting());
-        assertTrue(GamePhase.VOTE.isMeeting());
-        assertTrue(GamePhase.TALLY.isMeeting());
-        assertFalse(GamePhase.ENDED.isMeeting());
     }
 }

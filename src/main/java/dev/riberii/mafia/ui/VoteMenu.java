@@ -76,8 +76,9 @@ public final class VoteMenu implements CommandExecutor, Listener, GameHooks {
         int size = Math.max(9, ((needed + 8) / 9) * 9);
         size = Math.min(54, size);
 
+        boolean isPublic = gameManager.isPublicVoteMode();
         Inventory inv = Bukkit.createInventory(new VoteHolder(), size,
-                Component.text("Vote (Anonymous)", NamedTextColor.GOLD, TextDecoration.BOLD));
+                Component.text(isPublic ? "Vote (Public)" : "Vote (Anonymous)", NamedTextColor.GOLD, TextDecoration.BOLD));
 
         Optional<UUID> currentChoice = gameManager.getVoteTally().getVote(voter.getUniqueId());
 

@@ -9,17 +9,23 @@ author: riberii
 commands:
   mafia:
     description: Manage Minecraft Mafia games and settings
-    usage: /mafia <add|addall|remove|clearplayers|list|role|reveals|shields|cooldown|countdown|combattag|grace|meeting|discussion|votetime|testtimer|shieldpop|announce|chat|border|circleradius|sound|setspawn|clearspawn|reload|start|skip|stop>
+    usage: /mafia <add|addall|remove|clearplayers|list|role|reveals|shields|vigilantekills|cooldown|countdown|combattag|combatlog|meetingdc|grace|meeting|discussion|votetime|votemode|votevoice|testtimer|shieldpop|announce|chat|dimension|border|circleradius|sound|setspawn|clearspawn|eliminate|newgen|reload|start|skip|stop>
     permission: mafia.admin
   vote:
-    description: Open or reopen the anonymous meeting vote menu
+    description: Open or reopen the meeting vote menu
     usage: /vote
   shield:
     description: Open the doctor shield menu (living doctor only)
     usage: /shield
   vitals:
-    description: Open the doctor vital signs screen (living doctor only)
+    description: Open the scientist vital signs screen (living scientist only)
     usage: /vitals
+  tpalive:
+    description: Teleport to a living player (spectators and dead players only)
+    usage: /tpalive <player>
+  handbook:
+    description: Receive the Minecraft Mafia handbook written book
+    usage: /handbook
 
 permissions:
   mafia.admin:

@@ -14,14 +14,20 @@ public final class PlayerRecord {
     private long pausedCountdownRemainingMs = 0L;
     private long combatTagEndMs = 0L;
     private int detectiveRevealsLeft;
+    private int vigilanteFreeKillsLeft;
     private boolean pendingDeathAnnouncement = false;
     private boolean disconnected = false;
 
     public PlayerRecord(UUID uuid, String name, Role role, int detectiveRevealsLeft) {
+        this(uuid, name, role, detectiveRevealsLeft, 0);
+    }
+
+    public PlayerRecord(UUID uuid, String name, Role role, int detectiveRevealsLeft, int vigilanteFreeKillsLeft) {
         this.uuid = Objects.requireNonNull(uuid, "uuid");
         this.name = Objects.requireNonNull(name, "name");
         this.role = Objects.requireNonNull(role, "role");
         this.detectiveRevealsLeft = Math.max(0, detectiveRevealsLeft);
+        this.vigilanteFreeKillsLeft = Math.max(0, vigilanteFreeKillsLeft);
     }
 
     public UUID getUuid() {
@@ -158,6 +164,16 @@ public final class PlayerRecord {
     public boolean consumeDetectiveReveal() {
         if (detectiveRevealsLeft <= 0) return false;
         detectiveRevealsLeft--;
+        return true;
+    }
+
+    public int getVigilanteFreeKillsLeft() {
+        return vigilanteFreeKillsLeft;
+    }
+
+    public boolean consumeVigilanteFreeKill() {
+        if (vigilanteFreeKillsLeft <= 0) return false;
+        vigilanteFreeKillsLeft--;
         return true;
     }
 

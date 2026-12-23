@@ -270,7 +270,7 @@ public final class CombatListener implements Listener {
     private void applyAttackerPenalty(Player attacker, PlayerRecord attackerRecord,
                                       PlayerRecord victimRecord, boolean wasShieldPop, long now) {
         CombatRules.PenaltyAction action = CombatRules.evaluateAttackerPenalty(
-                attackerRecord.getRole(), victimRecord.getRole());
+                attackerRecord, victimRecord.getRole());
         switch (action) {
             case START_KILLER_COOLDOWN -> {
                 // Silent: killers never get any message after a kill or shield pop

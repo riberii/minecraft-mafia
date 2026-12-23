@@ -28,9 +28,28 @@ public final class CombatRules {
      * Rules:
      * - Killer hitting anyone: cooldown starts silently (no message, no penalty).
      * - Killer hitting killer: only victim dies; cooldown starts silently.
-     * - Innocent hitting innocent: warning + countdown starts (both on kill and on shield pop).
-     * - Innocent hitting killer: nothing happens.
+     * - Innocent team hitting killer: nothing happens.
+     * - Vigilante hitting innocent: consumes a free innocent kill if available (no countdown);
+     *   once exhausted, triggers the normal innocent countdown.
+     * - Other innocent hitting innocent: warning + countdown starts (both on kill and on shield pop).
      */
+    public static PenaltyAction evaluateAttackerPenalty(PlayerRecord attacker, Role victimRole) {
+        if (attacker == null || victimRole == null) {
+            return PenaltyAction.NONE;
+        }
+        Role attackerRole = attacker.getRole();
+        if (attackerRole.isKiller()) {
+            return PenaltyAction.START_KILLER_COOLDOWN;
+        }
+        if (!victimRole.isInnocentTeam()) {
+            return PenaltyAction.NONE;
+        }
+        if (attackerRole == Role.VIGILANTE && attacker.consumeVigilanteFreeKill()) {
+            return PenaltyAction.NONE;
+        }
+        return PenaltyAction.START_INNOCENT_COUNTDOWN;
+    }
+
     public static PenaltyAction evaluateAttackerPenalty(Role attackerRole, Role victimRole) {
         if (attackerRole == null || victimRole == null) {
             return PenaltyAction.NONE;

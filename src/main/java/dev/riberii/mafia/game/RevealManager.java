@@ -240,6 +240,8 @@ public final class RevealManager implements Listener, GameHooks {
             case KILLER -> Component.text("KILLER", NamedTextColor.RED, TextDecoration.BOLD);
             case DETECTIVE -> Component.text("DETECTIVE", NamedTextColor.AQUA, TextDecoration.BOLD);
             case DOCTOR -> Component.text("DOCTOR", NamedTextColor.GREEN, TextDecoration.BOLD);
+            case SCIENTIST -> Component.text("SCIENTIST", NamedTextColor.DARK_AQUA, TextDecoration.BOLD);
+            case VIGILANTE -> Component.text("VIGILANTE", NamedTextColor.GOLD, TextDecoration.BOLD);
             case INNOCENT -> Component.text("INNOCENT", NamedTextColor.WHITE, TextDecoration.BOLD);
         };
     }

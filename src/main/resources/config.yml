@@ -1,15 +1,20 @@
-# Minecraft Mafia (version 2) configuration
+# Minecraft Mafia configuration
 # config-version tracks one-time default migrations; do not lower it manually.
-config-version: 3
+config-version: 4
 
 roles:
   killer: 5
   detective: 2
   doctor: 1
+  scientist: 1
+  # Experimental role (manual only, always 0 in /mafia start auto)
+  vigilante: 0
 
 abilities:
   detective-reveals: 2
   doctor-shields: 2
+  # Number of innocents a vigilante can kill before the normal countdown applies
+  vigilante-kills: 1
 
 timers:
   grace-minutes: 10
@@ -28,17 +33,33 @@ test-timers:
   discussion-seconds: 30
   vote-seconds: 20
 
-# "pvp" = block player-vs-player damage only; "all" = block all player damage during grace
-grace-block-mode: pvp
+# "all" = block all player damage during grace; "pvp" = block player-vs-player damage only
+grace-block-mode: all
 
 # true = shield pop during a meeting teleports to a safe spot inside the border; false = pop in place
 meeting-shield-pop-teleport: true
 
-# false = never publicly announce deaths or roles (natural, murder, countdown, vote-out)
+# false = never publicly announce deaths or roles (natural, murder, countdown, vote-out, combat-log, disconnect)
 announce-deaths: false
 
 # true = living text chat allowed during discussion only; false = off at all times including meetings
 discussion-chat: true
+
+# true = living voice chat stays on during voting as well as discussion; false = muted during vote
+vote-voice: true
+
+# "public" = results menu + floating vote text for 10s after vote; "anonymous" = counts only
+vote-mode: public
+
+# false = disconnecting during a meeting does not kill; true = missing discussion/vote kills
+meeting-dc-kills: false
+
+# true = logging out while combat-tagged kills the player automatically
+combat-log-kills: true
+
+dimensions:
+  nether: false
+  end: false
 
 border:
   start: 1000
@@ -57,8 +78,107 @@ sounds:
     volume: 1.0
     pitch: 1.0
 
+# Player-count tiers used by /mafia start auto (does not overwrite manual settings)
+auto-tiers:
+  tier1:
+    min-players: 6
+    max-players: 8
+    killers: 1
+    detectives: 1
+    doctors: 1
+    scientists: 0
+    reveals: 1
+    shields: 2
+    border-start: 250
+    border-end: 50
+    border-shrink-minutes: 60
+    grace-minutes: 5
+    killer-cooldown-minutes: 8
+    innocent-countdown-minutes: 5
+    meeting-interval-minutes: 15
+    discussion-seconds: 120
+    vote-seconds: 30
+  tier2:
+    min-players: 9
+    max-players: 12
+    killers: 2
+    detectives: 1
+    doctors: 1
+    scientists: 1
+    reveals: 2
+    shields: 2
+    border-start: 400
+    border-end: 60
+    border-shrink-minutes: 90
+    grace-minutes: 7
+    killer-cooldown-minutes: 10
+    innocent-countdown-minutes: 5
+    meeting-interval-minutes: 20
+    discussion-seconds: 150
+    vote-seconds: 45
+  tier3:
+    min-players: 13
+    max-players: 17
+    killers: 3
+    detectives: 1
+    doctors: 1
+    scientists: 1
+    reveals: 2
+    shields: 2
+    border-start: 500
+    border-end: 75
+    border-shrink-minutes: 120
+    grace-minutes: 8
+    killer-cooldown-minutes: 10
+    innocent-countdown-minutes: 5
+    meeting-interval-minutes: 20
+    discussion-seconds: 180
+    vote-seconds: 45
+  tier4:
+    min-players: 18
+    max-players: 23
+    killers: 4
+    detectives: 2
+    doctors: 1
+    scientists: 1
+    reveals: 2
+    shields: 2
+    border-start: 700
+    border-end: 100
+    border-shrink-minutes: 150
+    grace-minutes: 10
+    killer-cooldown-minutes: 12
+    innocent-countdown-minutes: 5
+    meeting-interval-minutes: 20
+    discussion-seconds: 180
+    vote-seconds: 60
+  tier5:
+    min-players: 24
+    max-players: 30
+    killers: 5
+    detectives: 2
+    doctors: 2
+    scientists: 1
+    reveals: 2
+    shields: 2
+    border-start: 900
+    border-end: 120
+    border-shrink-minutes: 180
+    grace-minutes: 10
+    killer-cooldown-minutes: 12
+    innocent-countdown-minutes: 5
+    meeting-interval-minutes: 20
+    discussion-seconds: 210
+    vote-seconds: 60
+
 # Saved spawn / meeting circle center (set with /mafia setspawn)
 spawn: {}
+
+# Name of the current world created by /mafia newgen (never deletes default lobby world)
+generated-world: ""
+
+# List of world names created by /mafia newgen (safety check before deleting)
+owned-generated-worlds: []
 
 # Persistent player list kept between games (UUID -> last known name)
 players: {}

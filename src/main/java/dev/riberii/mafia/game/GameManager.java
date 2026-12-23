@@ -1,6 +1,7 @@
 package dev.riberii.mafia.game;
 
 import dev.riberii.mafia.config.PluginConfig;
+import dev.riberii.mafia.core.AutoConfigTable;
 import dev.riberii.mafia.core.GamePhase;
 import dev.riberii.mafia.core.GameSettings;
 import dev.riberii.mafia.core.PlayerRecord;
@@ -10,11 +11,13 @@ import dev.riberii.mafia.core.ShieldRules;
 import dev.riberii.mafia.core.VoteTally;
 import dev.riberii.mafia.core.WinChecker;
 import dev.riberii.mafia.core.WinResult;
+import dev.riberii.mafia.ui.VoteResultsMenu;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
+import org.bukkit.Color;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -22,13 +25,17 @@ import org.bukkit.World;
 import org.bukkit.WorldBorder;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Display;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.TextDisplay;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.BookMeta;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.util.Transformation;
+import org.joml.AxisAngle4f;
+import org.joml.Vector3f;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -49,8 +56,10 @@ public final class GameManager {
     private final JavaPlugin plugin;
     private final PluginConfig config;
     private final SoundHelper sounds;
+    private final MeetingPlatformManager platformManager;
+    private final SpecialItemManager specialItems;
     private final List<GameHooks> hooks = new ArrayList<>();
-    private RevealManager revealManager;
+    private VoteResultsMenu voteResultsMenu;
 
     private GamePhase phase = GamePhase.IDLE;
     private GameSettings settings;
@@ -61,10 +70,12 @@ public final class GameManager {
     private final Map<UUID, Location> pendingReturnLocations = new HashMap<>();
     private final Set<UUID> spectators = new HashSet<>();
     private final List<TextDisplay> headLabels = new ArrayList<>();
+    private final List<TextDisplay> voteLabels = new ArrayList<>();
 
     private long phaseEndMs = 0L;
     private long nextMeetingMs = 0L;
     private BukkitTask tickerTask;
+    private BukkitTask tallyFollowUpTask;
 
     private World gameWorld;
     private Location spawnCenter;
@@ -72,18 +83,21 @@ public final class GameManager {
     private Location originalBorderCenter;
     private boolean borderSaved = false;
 
-    public GameManager(JavaPlugin plugin, PluginConfig config, SoundHelper sounds) {
+    public GameManager(JavaPlugin plugin, PluginConfig config, SoundHelper sounds,
+                       MeetingPlatformManager platformManager, SpecialItemManager specialItems) {
         this.plugin = plugin;
         this.config = config;
         this.sounds = sounds;
+        this.platformManager = platformManager;
+        this.specialItems = specialItems;
     }
 
     public void addHook(GameHooks hook) {
         hooks.add(hook);
     }
 
-    public void setRevealManager(RevealManager revealManager) {
-        this.revealManager = revealManager;
+    public void setVoteResultsMenu(VoteResultsMenu voteResultsMenu) {
+        this.voteResultsMenu = voteResultsMenu;
     }
 
     // --- State queries ---
@@ -113,11 +127,19 @@ public final class GameManager {
     }
 
     public boolean isAnnounceDeaths() {
-        return config.isAnnounceDeaths();
+        return settings != null ? settings.announceDeaths() : config.isAnnounceDeaths();
     }
 
     public boolean isDiscussionChatEnabled() {
-        return config.isDiscussionChatEnabled();
+        return settings != null ? settings.discussionChat() : config.isDiscussionChatEnabled();
+    }
+
+    public boolean isVoteVoiceEnabled() {
+        return settings != null ? settings.voteVoice() : config.isVoteVoiceEnabled();
+    }
+
+    public boolean isPublicVoteMode() {
+        return settings != null ? settings.publicVoteMode() : config.getVoteMode() == PluginConfig.VoteMode.PUBLIC;
     }
 
     public Location getSpawnCenter() {
@@ -161,7 +183,7 @@ public final class GameManager {
 
     // --- Start / Stop / Skip ---
 
-    public String startGame(boolean testMode) {
+    public String startGame(boolean testMode, boolean autoMode, CommandSender initiator) {
         if (phase.isActive()) {
             return "A game is already running. Use /mafia stop first.";
         }
@@ -175,12 +197,25 @@ public final class GameManager {
         }
         int offlineCount = configured.size() - participantUuids.size();
 
-        GameSettings newSettings = buildSettings(testMode);
+        GameSettings newSettings;
+        if (autoMode) {
+            Optional<AutoConfigTable.Tier> tierOpt = AutoConfigTable.select(participantUuids.size(), config.getAutoTiers());
+            if (tierOpt.isEmpty()) {
+                return "Auto mode requires between " + AutoConfigTable.MIN_AUTO_PLAYERS + " and "
+                        + AutoConfigTable.MAX_AUTO_PLAYERS + " online listed players (currently " + participantUuids.size() + ").";
+            }
+            newSettings = buildAutoSettings(tierOpt.get());
+        } else {
+            newSettings = buildSettings(testMode);
+        }
+
         RoleAllocator.ValidationResult validation = RoleAllocator.validate(
                 participantUuids.size(),
                 newSettings.killerCount(),
                 newSettings.detectiveCount(),
                 newSettings.doctorCount(),
+                newSettings.scientistCount(),
+                newSettings.vigilanteCount(),
                 newSettings.minPlayers(),
                 newSettings.maxPlayers()
         );
@@ -195,8 +230,9 @@ public final class GameManager {
         }
 
         this.settings = newSettings;
-        this.spawnCenter = spawn.clone();
-        this.gameWorld = spawn.getWorld();
+        // Build flat, protected meeting platform fitting 30 players at spawn
+        this.spawnCenter = platformManager.buildPlatform(spawn, newSettings.meetingCircleRadius());
+        this.gameWorld = spawnCenter.getWorld();
         this.records.clear();
         this.shields.clear();
         this.voteTally.clear();
@@ -204,12 +240,19 @@ public final class GameManager {
         this.pendingReturnLocations.clear();
         this.spectators.clear();
         clearHeadLabels();
+        clearVoteLabels();
+
+        if (autoMode && initiator != null) {
+            sendAutoSummary(initiator, participantUuids.size(), newSettings);
+        }
 
         Map<UUID, Role> assigned = RoleAllocator.assign(
                 participantUuids,
                 newSettings.killerCount(),
                 newSettings.detectiveCount(),
                 newSettings.doctorCount(),
+                newSettings.scientistCount(),
+                newSettings.vigilanteCount(),
                 new Random()
         );
 
@@ -217,8 +260,13 @@ public final class GameManager {
             Player player = Bukkit.getPlayer(uuid);
             String name = player != null ? player.getName() : configured.getOrDefault(uuid, uuid.toString());
             Role role = assigned.get(uuid);
-            PlayerRecord record = new PlayerRecord(uuid, name, role,
-                    role == Role.DETECTIVE ? newSettings.detectiveReveals() : 0);
+            PlayerRecord record = new PlayerRecord(
+                    uuid,
+                    name,
+                    role,
+                    role == Role.DETECTIVE ? newSettings.detectiveReveals() : 0,
+                    role == Role.VIGILANTE ? newSettings.vigilanteFreeKills() : 0
+            );
             records.put(uuid, record);
             if (role == Role.DOCTOR) {
                 shields.registerDoctor(uuid, newSettings.doctorShields());
@@ -234,11 +282,15 @@ public final class GameManager {
         border.setSize(newSettings.borderStart());
         border.changeSize(newSettings.borderEnd(), newSettings.borderShrinkSeconds() * 20L);
 
-        // Prepare participants and non-listed spectators
+        // Compute unique safe start spots on the platform
+        List<Location> startSpots = SafeLocationFinder.findUniqueCircleSpots(spawnCenter, Math.min(6.0, newSettings.meetingCircleRadius()), participantUuids.size());
+        int spotIdx = 0;
+
         for (Player player : Bukkit.getOnlinePlayers()) {
             PlayerRecord record = records.get(player.getUniqueId());
             if (record != null) {
-                prepareParticipant(player, record);
+                Location spot = spotIdx < startSpots.size() ? startSpots.get(spotIdx++) : spawnCenter;
+                prepareParticipant(player, record, spot);
             } else {
                 makeSpectator(player);
             }
@@ -252,6 +304,8 @@ public final class GameManager {
                         + (newSettings.graceBlockAllDamage() ? " (all damage off)." : " (PvP off)."), NamedTextColor.YELLOW)));
         if (testMode) {
             broadcast(Component.text("[Test mode enabled: short timers active.]", NamedTextColor.GRAY));
+        } else if (autoMode) {
+            broadcast(Component.text("[Auto mode enabled for " + participantUuids.size() + " players.]", NamedTextColor.GRAY));
         }
 
         for (GameHooks hook : hooks) {
@@ -266,6 +320,26 @@ public final class GameManager {
 
         startTicker();
         return null;
+    }
+
+    private void sendAutoSummary(CommandSender sender, int playerCount, GameSettings s) {
+        sender.sendMessage(Component.text("=== Auto Settings Applied (" + playerCount + " players, game only) ===", NamedTextColor.GOLD));
+        sender.sendMessage(Component.text("Roles: killer=" + s.killerCount()
+                + ", detective=" + s.detectiveCount()
+                + ", doctor=" + s.doctorCount()
+                + ", scientist=" + s.scientistCount()
+                + ", vigilante=0", NamedTextColor.AQUA));
+        sender.sendMessage(Component.text("Abilities: reveals=" + s.detectiveReveals()
+                + ", shields=" + s.doctorShields(), NamedTextColor.GRAY));
+        sender.sendMessage(Component.text("Border: " + s.borderStart() + " -> " + s.borderEnd()
+                + " over " + (s.borderShrinkSeconds() / 60L) + "m", NamedTextColor.GRAY));
+        sender.sendMessage(Component.text("Timers: grace=" + (s.graceSeconds() / 60L) + "m"
+                + ", cooldown=" + (s.killerCooldownSeconds() / 60L) + "m"
+                + ", countdown=" + (s.innocentCountdownSeconds() / 60L) + "m"
+                + ", combatTag=" + s.combatTagSeconds() + "s", NamedTextColor.GRAY));
+        sender.sendMessage(Component.text("Meeting: every " + (s.meetingIntervalSeconds() / 60L) + "m"
+                + ", discussion=" + s.discussionSeconds() + "s"
+                + ", vote=" + s.voteSeconds() + "s", NamedTextColor.GRAY));
     }
 
     public boolean skipCurrentPhase() {
@@ -294,6 +368,10 @@ public final class GameManager {
             tickerTask.cancel();
             tickerTask = null;
         }
+        if (tallyFollowUpTask != null) {
+            tallyFollowUpTask.cancel();
+            tallyFollowUpTask = null;
+        }
 
         GamePhase old = phase;
         phase = GamePhase.IDLE;
@@ -304,11 +382,15 @@ public final class GameManager {
 
         restoreBorder();
         clearHeadLabels();
+        clearVoteLabels();
+        if (voteResultsMenu != null) {
+            voteResultsMenu.closeAll();
+        }
 
-        // Restore all players safely out of spectator/effects/titles
         for (Player player : Bukkit.getOnlinePlayers()) {
             player.clearTitle();
             player.sendActionBar(Component.empty());
+            specialItems.stripSpecialItems(player);
             if (spectators.contains(player.getUniqueId()) || (records.containsKey(player.getUniqueId()) && !records.get(player.getUniqueId()).isAlive())) {
                 player.setGameMode(GameMode.SURVIVAL);
             }
@@ -353,10 +435,14 @@ public final class GameManager {
     }
 
     private void startMeeting(long now) {
-        // Any player disconnected when discussion starts dies automatically
-        eliminateDisconnectedPlayers("discussion started");
-        if (!phase.isActive() || checkAndHandleWin()) {
-            return;
+        // Remove floating names above all corpses when a meeting is called; head blocks stay
+        clearHeadLabels();
+
+        if (settings.meetingDisconnectKills()) {
+            eliminateDisconnectedPlayers("discussion started");
+            if (!phase.isActive() || checkAndHandleWin()) {
+                return;
+            }
         }
 
         savedPreMeetingLocations.clear();
@@ -382,23 +468,24 @@ public final class GameManager {
             hook.onMeetingStarted();
         }
         broadcast(Component.text("Discussion (" + formatDuration(settings.discussionSeconds()) + "): "
-                + (config.isDiscussionChatEnabled()
+                + (isDiscussionChatEnabled()
                     ? "Voice and text chat are open for living players."
                     : "Voice chat is open for living players. (Text chat is off.)"),
                 NamedTextColor.YELLOW));
     }
 
     private void startVote(long now) {
-        // Any player disconnected when voting starts dies automatically
-        eliminateDisconnectedPlayers("voting started");
-        if (!phase.isActive() || checkAndHandleWin()) {
-            return;
+        if (settings.meetingDisconnectKills()) {
+            eliminateDisconnectedPlayers("voting started");
+            if (!phase.isActive() || checkAndHandleWin()) {
+                return;
+            }
         }
 
         voteTally.clear();
         setPhase(GamePhase.VOTE, now + settings.voteSeconds() * 1000L);
         broadcast(Component.text("Voting (" + formatDuration(settings.voteSeconds())
-                + "): Use /vote to choose a player or skip. Votes are anonymous and can be changed until time ends.", NamedTextColor.GOLD));
+                + "): Use /vote to choose a player or skip. Votes can be changed until time ends.", NamedTextColor.GOLD));
     }
 
     private void finishVoteAndMeeting(long now) {
@@ -408,7 +495,6 @@ public final class GameManager {
             hook.onVotePhaseEnded();
         }
 
-        // First tally votes among living participants
         List<UUID> eligible = getLivingRecords().stream().map(PlayerRecord::getUuid).toList();
         VoteTally.TallyResult result = voteTally.tally(eligible, eligible);
 
@@ -420,15 +506,48 @@ public final class GameManager {
         }
         broadcast(Component.text(" - Skip: " + result.skipCount(), NamedTextColor.GRAY));
 
+        if (settings.publicVoteMode()) {
+            // Public mode: results menu + floating text above each voter for 10 seconds
+            if (voteResultsMenu != null) {
+                voteResultsMenu.openForAll(result);
+            }
+            spawnVoteLabels(result.votesByVoter());
+            tallyFollowUpTask = Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                tallyFollowUpTask = null;
+                clearVoteLabels();
+                if (voteResultsMenu != null) {
+                    voteResultsMenu.closeAll();
+                }
+                if (!phase.isActive()) return;
+                completeExecutionAndReturn(result, System.currentTimeMillis());
+            }, 200L); // 10 seconds
+        } else {
+            // Anonymous mode: execute right away
+            completeExecutionAndReturn(result, now);
+        }
+    }
+
+    private void completeExecutionAndReturn(VoteTally.TallyResult result, long now) {
         if (result.electedTarget().isPresent()) {
             PlayerRecord elected = records.get(result.electedTarget().get());
             if (elected != null && elected.isAlive()) {
-                if (config.isAnnounceDeaths()) {
+                if (isAnnounceDeaths()) {
                     broadcast(Component.text(elected.getName() + " was voted out! They were "
                             + elected.getRole().getTeamLabel() + ".", NamedTextColor.RED));
                 } else {
                     broadcast(Component.text(elected.getName() + " was voted out.", NamedTextColor.RED));
                 }
+
+                // Teleport voted-out player to middle of the circle and strike lightning effect (no damage to others)
+                Location execCenter = platformManager.getCenterTop() != null ? platformManager.getCenterTop() : spawnCenter;
+                Player onlineElected = Bukkit.getPlayer(elected.getUuid());
+                if (onlineElected != null && onlineElected.isOnline() && execCenter != null) {
+                    onlineElected.teleport(execCenter);
+                    execCenter.getWorld().strikeLightningEffect(execCenter);
+                } else if (execCenter != null) {
+                    execCenter.getWorld().strikeLightningEffect(execCenter);
+                }
+
                 // Shield does NOT block a vote-out
                 eliminatePlayer(elected, false, true);
             }
@@ -438,8 +557,9 @@ public final class GameManager {
             broadcast(Component.text("Skip won. Nobody was voted out.", NamedTextColor.YELLOW));
         }
 
-        // Any player disconnected when voting ends dies automatically
-        eliminateDisconnectedPlayers("voting ended");
+        if (settings.meetingDisconnectKills()) {
+            eliminateDisconnectedPlayers("voting ended");
+        }
 
         for (GameHooks hook : hooks) {
             hook.onMeetingEnded();
@@ -449,8 +569,7 @@ public final class GameManager {
             return;
         }
 
-        // Return surviving living players to saved pre-meeting locations (clamped inside border).
-        // If a player is disconnected when the meeting ends, they keep their role/state and return on rejoin.
+        // Return surviving living players to saved pre-meeting locations (safe & clamped inside border)
         for (PlayerRecord record : getLivingRecords()) {
             Location saved = savedPreMeetingLocations.get(record.getUuid());
             if (saved == null) continue;
@@ -472,29 +591,26 @@ public final class GameManager {
 
     // --- Elimination / Shield Pop / Win check ---
 
-    /**
-     * Permanently eliminates a player, spawns their head + floating name label if online,
-     * drops normal inventory (handled by death event if from damage, or manually for countdown/vote-out),
-     * clears doctor shields if doctor, plays global wither spawn sound, and checks win condition.
-     */
     public void eliminatePlayer(PlayerRecord record, boolean announceAtNextMeeting, boolean dropItemsIfAliveOnline) {
         if (record == null || !record.isAlive()) return;
         record.markDead(announceAtNextMeeting);
         spectators.add(record.getUuid());
 
-        // Clear shields if a doctor dies (silently — players aren't told about shield status until saved)
         if (record.getRole() == Role.DOCTOR) {
             shields.onDoctorDied(record.getUuid());
         } else {
-            shields.popShield(record.getUuid());
+            // Convert any active shield to silent decoy so the doctor cannot deduce death
+            shields.onProtectedPlayerDied(record.getUuid());
         }
 
         Player player = Bukkit.getPlayer(record.getUuid());
         if (player != null && player.isOnline()) {
+            // Strip role special items first so they vanish and never drop
+            specialItems.stripSpecialItems(player);
             if (dropItemsIfAliveOnline) {
                 Location loc = player.getLocation();
                 for (ItemStack item : player.getInventory().getContents()) {
-                    if (item != null && !item.getType().isAir()) {
+                    if (item != null && !item.getType().isAir() && !specialItems.isSpecialItem(item)) {
                         loc.getWorld().dropItemNaturally(loc, item);
                     }
                 }
@@ -512,6 +628,21 @@ public final class GameManager {
         }
 
         checkAndHandleWin();
+    }
+
+    public boolean eliminateByName(String playerName) {
+        if (!phase.isActive()) return false;
+        for (PlayerRecord rec : getLivingRecords()) {
+            if (rec.getName().equalsIgnoreCase(playerName)) {
+                if (isAnnounceDeaths()) {
+                    broadcast(Component.text(rec.getName() + " was eliminated by a moderator ("
+                            + rec.getRole().getTeamLabel() + ").", NamedTextColor.RED));
+                }
+                eliminatePlayer(rec, false, true);
+                return true;
+            }
+        }
+        return false;
     }
 
     public void popShieldAndSave(Player player, PlayerRecord record, boolean isCountdownInMeeting) {
@@ -554,11 +685,42 @@ public final class GameManager {
         Location labelLoc = blockLoc.clone().add(0.5, 0.9, 0.5);
         TextDisplay label = location.getWorld().spawn(labelLoc, TextDisplay.class, display -> {
             display.text(Component.text(name, NamedTextColor.WHITE));
-            display.setBillboard(org.bukkit.entity.Display.Billboard.CENTER);
+            display.setBillboard(Display.Billboard.CENTER);
             display.setPersistent(false);
             display.setSeeThrough(false);
         });
         headLabels.add(label);
+    }
+
+    private void spawnVoteLabels(Map<UUID, UUID> votesByVoter) {
+        clearVoteLabels();
+        for (Map.Entry<UUID, UUID> entry : votesByVoter.entrySet()) {
+            Player voter = Bukkit.getPlayer(entry.getKey());
+            if (voter == null || !voter.isOnline()) continue;
+            UUID targetUuid = entry.getValue();
+            Component labelText;
+            if (VoteTally.SKIP.equals(targetUuid)) {
+                labelText = Component.text("→ Skip", NamedTextColor.YELLOW, TextDecoration.BOLD);
+            } else {
+                PlayerRecord target = records.get(targetUuid);
+                labelText = Component.text("→ " + (target != null ? target.getName() : "Unknown"), NamedTextColor.RED, TextDecoration.BOLD);
+            }
+            TextDisplay display = voter.getWorld().spawn(voter.getLocation().add(0, 2.2, 0), TextDisplay.class, d -> {
+                d.text(labelText);
+                d.setBillboard(Display.Billboard.CENTER);
+                d.setSeeThrough(false);
+                d.setPersistent(false);
+                d.setBackgroundColor(Color.fromARGB(180, 0, 0, 0));
+                d.setTransformation(new Transformation(
+                        new Vector3f(0f, 0.65f, 0f),
+                        new AxisAngle4f(),
+                        new Vector3f(1f, 1f, 1f),
+                        new AxisAngle4f()
+                ));
+            });
+            voter.addPassenger(display);
+            voteLabels.add(display);
+        }
     }
 
     public boolean checkAndHandleWin() {
@@ -569,7 +731,6 @@ public final class GameManager {
         WinResult win = result.get();
         broadcast(Component.text("=== GAME OVER ===", NamedTextColor.GOLD, TextDecoration.BOLD));
         broadcast(Component.text(win.getMessage(), NamedTextColor.AQUA, TextDecoration.BOLD));
-        // Reveal roles summary at end of game
         for (PlayerRecord record : records.values()) {
             broadcast(Component.text(" - " + record.getName() + ": " + record.getRole().getDisplayName()
                     + (record.isAlive() ? " (alive)" : " (dead)"),
@@ -627,7 +788,7 @@ public final class GameManager {
 
     // --- Helpers ---
 
-    private void prepareParticipant(Player player, PlayerRecord record) {
+    private void prepareParticipant(Player player, PlayerRecord record, Location startSpot) {
         player.setGameMode(GameMode.SURVIVAL);
         player.getInventory().clear();
         player.getInventory().setArmorContents(null);
@@ -642,13 +803,15 @@ public final class GameManager {
         for (PotionEffect effect : player.getActivePotionEffects()) {
             player.removePotionEffect(effect.getType());
         }
-        player.teleport(spawnCenter);
+        player.teleport(startSpot);
 
         Role role = record.getRole();
         NamedTextColor color = switch (role) {
             case KILLER -> NamedTextColor.RED;
             case DETECTIVE -> NamedTextColor.AQUA;
             case DOCTOR -> NamedTextColor.GREEN;
+            case SCIENTIST -> NamedTextColor.DARK_AQUA;
+            case VIGILANTE -> NamedTextColor.GOLD;
             case INNOCENT -> NamedTextColor.WHITE;
         };
 
@@ -661,40 +824,12 @@ public final class GameManager {
                 .append(Component.text(role.getDisplayName(), color, TextDecoration.BOLD))
                 .append(Component.text(" — " + roleSubtitle(role), NamedTextColor.GRAY)));
 
-        if (role == Role.DETECTIVE) {
-            giveDetectiveBook(player);
-        }
-    }
-
-    private void giveDetectiveBook(Player player) {
-        ItemStack book = new ItemStack(Material.WRITABLE_BOOK);
-        if (book.getItemMeta() instanceof BookMeta meta) {
-            meta.displayName(Component.text("Detective Notebook", NamedTextColor.AQUA, TextDecoration.BOLD)
-                    .decoration(TextDecoration.ITALIC, false));
-            meta.lore(List.of(
-                    Component.text("Right-click a living player to reveal their role.", NamedTextColor.GRAY)
-                            .decoration(TextDecoration.ITALIC, false),
-                    Component.text("Reveals remaining: " + settings.detectiveReveals(), NamedTextColor.YELLOW)
-                            .decoration(TextDecoration.ITALIC, false)
-            ));
-            book.setItemMeta(meta);
-        }
-        if (revealManager != null) {
-            revealManager.tagDetectiveBook(book);
-        }
-        // Place in main inventory (slot 9+) instead of the hotbar (0-8) so it isn't accidentally shown
-        int targetSlot = -1;
-        for (int slot = 9; slot <= 35; slot++) {
-            ItemStack existing = player.getInventory().getItem(slot);
-            if (existing == null || existing.getType().isAir()) {
-                targetSlot = slot;
-                break;
-            }
-        }
-        if (targetSlot >= 0) {
-            player.getInventory().setItem(targetSlot, book);
-        } else {
-            player.getInventory().addItem(book);
+        // All special role items go in slot index 8 (9th hotbar slot)
+        switch (role) {
+            case DETECTIVE -> specialItems.giveInSlot9(player, specialItems.createDetectiveBook(settings.detectiveReveals()));
+            case DOCTOR -> specialItems.giveInSlot9(player, specialItems.createDoctorShieldItem());
+            case SCIENTIST -> specialItems.giveInSlot9(player, specialItems.createScientistVitalsItem());
+            default -> {}
         }
     }
 
@@ -702,13 +837,16 @@ public final class GameManager {
         return switch (role) {
             case KILLER -> "Eliminate innocents. Cooldown applies after each kill.";
             case DETECTIVE -> "Right-click a player with your book to reveal their role.";
-            case DOCTOR -> "Use /shield to protect players and /vitals for vital signs.";
+            case DOCTOR -> "Use your shield item or /shield to protect players.";
+            case SCIENTIST -> "Use your clock item or /vitals to check vital signs.";
+            case VIGILANTE -> "Eliminate killers. You have " + settings.vigilanteFreeKills() + " free innocent kill(s).";
             case INNOCENT -> "Survive and uncover the killers at meetings.";
         };
     }
 
     public void makeSpectator(Player player) {
         spectators.add(player.getUniqueId());
+        specialItems.stripSpecialItems(player);
         player.setGameMode(GameMode.SPECTATOR);
         player.sendActionBar(Component.empty());
     }
@@ -721,10 +859,16 @@ public final class GameManager {
             record.setName(player.getName());
             if (record.isAlive()) {
                 record.resumeInnocentCountdown(System.currentTimeMillis());
-                Location pendingReturn = pendingReturnLocations.remove(player.getUniqueId());
-                if (pendingReturn != null) {
-                    World world = gameWorld != null ? gameWorld : pendingReturn.getWorld();
-                    player.teleport(SafeLocationFinder.clampInsideBorder(world, pendingReturn));
+                if (phase.isMeeting()) {
+                    // Move back to a safe spot on the meeting circle
+                    List<Location> spots = SafeLocationFinder.findUniqueCircleSpots(spawnCenter, settings.meetingCircleRadius(), 1);
+                    player.teleport(spots.isEmpty() ? spawnCenter : spots.getFirst());
+                } else {
+                    Location pendingReturn = pendingReturnLocations.remove(player.getUniqueId());
+                    if (pendingReturn != null) {
+                        World world = gameWorld != null ? gameWorld : pendingReturn.getWorld();
+                        player.teleport(SafeLocationFinder.clampInsideBorder(world, pendingReturn));
+                    }
                 }
             } else {
                 makeSpectator(player);
@@ -745,9 +889,8 @@ public final class GameManager {
         long now = System.currentTimeMillis();
         record.setDisconnected(true);
 
-        // Combat logging: logging out while tagged in combat during survival kills the player automatically
-        if (phase == GamePhase.SURVIVAL && record.isAlive() && record.isInCombat(now)) {
-            if (config.isAnnounceDeaths()) {
+        if (phase == GamePhase.SURVIVAL && settings.combatLogKills() && record.isAlive() && record.isInCombat(now)) {
+            if (isAnnounceDeaths()) {
                 broadcast(Component.text(record.getName() + " logged out in combat and died ("
                         + record.getRole().getTeamLabel() + ").", NamedTextColor.RED));
             }
@@ -762,7 +905,7 @@ public final class GameManager {
         for (PlayerRecord record : getLivingRecords()) {
             Player online = Bukkit.getPlayer(record.getUuid());
             if (online == null || !online.isOnline() || record.isDisconnected()) {
-                if (config.isAnnounceDeaths()) {
+                if (isAnnounceDeaths()) {
                     broadcast(Component.text(record.getName() + " was disconnected when " + stageLabel
                             + " and died (" + record.getRole().getTeamLabel() + ").", NamedTextColor.RED));
                 }
@@ -774,21 +917,11 @@ public final class GameManager {
 
     private void teleportLivingToCircle(List<PlayerRecord> living) {
         if (spawnCenter == null || living.isEmpty()) return;
-        double radius = settings.meetingCircleRadius();
-        int count = living.size();
-        for (int i = 0; i < count; i++) {
+        List<Location> spots = SafeLocationFinder.findUniqueCircleSpots(spawnCenter, settings.meetingCircleRadius(), living.size());
+        for (int i = 0; i < living.size(); i++) {
             Player player = Bukkit.getPlayer(living.get(i).getUuid());
             if (player == null || !player.isOnline()) continue;
-            double angle = (2.0 * Math.PI * i) / count;
-            double x = spawnCenter.getX() + radius * Math.cos(angle);
-            double z = spawnCenter.getZ() + radius * Math.sin(angle);
-            Location spot = new Location(spawnCenter.getWorld(), x, spawnCenter.getY(), z);
-            // Face the center of the circle
-            double dx = spawnCenter.getX() - x;
-            double dz = spawnCenter.getZ() - z;
-            float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
-            spot.setYaw(yaw);
-            spot.setPitch(0f);
+            Location spot = i < spots.size() ? spots.get(i) : spawnCenter;
             player.teleport(spot);
             player.setFallDistance(0f);
             player.setFireTicks(0);
@@ -802,7 +935,7 @@ public final class GameManager {
         for (PlayerRecord dead : pending) {
             dead.clearPendingDeathAnnouncement();
         }
-        if (!config.isAnnounceDeaths()) {
+        if (!isAnnounceDeaths()) {
             return;
         }
         if (pending.isEmpty()) {
@@ -833,9 +966,19 @@ public final class GameManager {
         headLabels.clear();
     }
 
+    private void clearVoteLabels() {
+        for (TextDisplay label : voteLabels) {
+            if (label != null && label.isValid()) {
+                label.remove();
+            }
+        }
+        voteLabels.clear();
+    }
+
     private GameSettings buildSettings(boolean testMode) {
         return new GameSettings(
                 testMode,
+                false,
                 testMode ? config.getTestGraceSeconds() : config.getGraceMinutes() * 60L,
                 testMode ? config.getTestKillerCooldownSeconds() : config.getKillerCooldownMinutes() * 60L,
                 testMode ? config.getTestInnocentCountdownSeconds() : config.getInnocentCountdownMinutes() * 60L,
@@ -850,12 +993,57 @@ public final class GameManager {
                 config.getKillerCount(),
                 config.getDetectiveCount(),
                 config.getDoctorCount(),
+                config.getScientistCount(),
+                config.getVigilanteCount(),
                 config.getDetectiveReveals(),
                 config.getDoctorShields(),
+                config.getVigilanteKills(),
                 config.getGraceBlockMode() == PluginConfig.GraceBlockMode.ALL,
                 config.isMeetingShieldPopTeleport(),
                 config.isAnnounceDeaths(),
-                config.isDiscussionChatEnabled()
+                config.isDiscussionChatEnabled(),
+                config.isVoteVoiceEnabled(),
+                config.getVoteMode() == PluginConfig.VoteMode.PUBLIC,
+                config.isMeetingDisconnectKills(),
+                config.isCombatLogKills(),
+                config.isNetherEnabled(),
+                config.isEndEnabled()
+        );
+    }
+
+    private GameSettings buildAutoSettings(AutoConfigTable.Tier tier) {
+        return new GameSettings(
+                false,
+                true,
+                tier.graceMinutes() * 60L,
+                tier.killerCooldownMinutes() * 60L,
+                tier.innocentCountdownMinutes() * 60L,
+                config.getCombatTagSeconds(), // Combat tag stays as configured
+                tier.meetingIntervalMinutes() * 60L,
+                tier.discussionSeconds(),
+                tier.voteSeconds(),
+                tier.borderStart(),
+                tier.borderEnd(),
+                tier.borderShrinkMinutes() * 60L,
+                config.getMeetingCircleRadius(),
+                tier.killers(),
+                tier.detectives(),
+                tier.doctors(),
+                tier.scientists(),
+                0, // Experimental role is ALWAYS 0 in auto
+                tier.detectiveReveals(),
+                tier.doctorShields(),
+                config.getVigilanteKills(),
+                config.getGraceBlockMode() == PluginConfig.GraceBlockMode.ALL,
+                config.isMeetingShieldPopTeleport(),
+                config.isAnnounceDeaths(),
+                config.isDiscussionChatEnabled(),
+                config.isVoteVoiceEnabled(),
+                config.getVoteMode() == PluginConfig.VoteMode.PUBLIC,
+                config.isMeetingDisconnectKills(),
+                config.isCombatLogKills(),
+                config.isNetherEnabled(),
+                config.isEndEnabled()
         );
     }
 

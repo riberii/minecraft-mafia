@@ -125,13 +125,13 @@ public final class SimpleVoiceChatBridge implements VoiceBridge, VoicechatPlugin
         }
 
         // Living participant speaking:
-        if (phase == GamePhase.VOTE) {
-            // Living players are muted during voting
+        if (phase == GamePhase.VOTE && !gameManager.isVoteVoiceEnabled()) {
+            // Living players are muted during voting only when votevoice is OFF
             event.cancel();
             return;
         }
 
-        if (phase == GamePhase.DISCUSSION) {
+        if (phase == GamePhase.DISCUSSION || (phase.isMeeting() && gameManager.isVoteVoiceEnabled())) {
             // Living players are in ISOLATED discussion group; forward their audio to spectators
             // so spectators can hear the full table discussion while staying unheard by the living.
             StaticSoundPacket staticPacket = event.getPacket().staticSoundPacketBuilder().build();
@@ -239,7 +239,8 @@ public final class SimpleVoiceChatBridge implements VoiceBridge, VoicechatPlugin
             return spectator ? spectatorIsolatedGroup : discussionGroup;
         }
         if (phase == GamePhase.VOTE || phase == GamePhase.TALLY) {
-            return spectator ? spectatorIsolatedGroup : null;
+            if (spectator) return spectatorIsolatedGroup;
+            return gameManager.isVoteVoiceEnabled() ? discussionGroup : null;
         }
         // GRACE / SURVIVAL: living use normal proximity (null group); spectators use NORMAL group
         return spectator ? spectatorNormalGroup : null;

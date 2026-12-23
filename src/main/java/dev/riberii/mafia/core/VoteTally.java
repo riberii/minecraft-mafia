@@ -9,7 +9,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Anonymous, changeable voting. Not voting counts as SKIP.
+ * Changeable voting. Not voting counts as SKIP.
+ * Supports both anonymous and public result views.
  */
 public final class VoteTally {
 
@@ -19,7 +20,8 @@ public final class VoteTally {
             Map<UUID, Integer> countsByTarget,
             int skipCount,
             Optional<UUID> electedTarget,
-            boolean tied
+            boolean tied,
+            Map<UUID, UUID> votesByVoter
     ) {}
 
     private final Map<UUID, UUID> votes = new HashMap<>();
@@ -42,14 +44,17 @@ public final class VoteTally {
 
     public TallyResult tally(Collection<UUID> eligibleVoters, Collection<UUID> validTargets) {
         Map<UUID, Integer> counts = new LinkedHashMap<>();
+        Map<UUID, UUID> snapshot = new LinkedHashMap<>();
         int skipCount = 0;
 
         for (UUID voter : eligibleVoters) {
             UUID choice = votes.getOrDefault(voter, SKIP);
             if (SKIP.equals(choice) || !validTargets.contains(choice)) {
                 skipCount++;
+                snapshot.put(voter, SKIP);
             } else {
                 counts.merge(choice, 1, Integer::sum);
+                snapshot.put(voter, choice);
             }
         }
 
@@ -69,6 +74,12 @@ public final class VoteTally {
         }
 
         Optional<UUID> elected = (!tie && leader != null) ? Optional.of(leader) : Optional.empty();
-        return new TallyResult(Collections.unmodifiableMap(counts), skipCount, elected, tie);
+        return new TallyResult(
+                Collections.unmodifiableMap(counts),
+                skipCount,
+                elected,
+                tie,
+                Collections.unmodifiableMap(snapshot)
+        );
     }
 }

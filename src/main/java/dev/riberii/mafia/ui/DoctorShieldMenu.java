@@ -25,10 +25,16 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+/**
+ * Doctor shield menu: lists EVERY player on the game's list except the doctor (alive OR dead)
+ * with identical appearance. Placing a shield on a dead player shows the exact same message
+ * and does nothing so nothing reveals who is dead. Fits 30+ players (up to 54 slots).
+ */
 public final class DoctorShieldMenu implements CommandExecutor, Listener {
 
     private static final class SelectTargetHolder implements InventoryHolder {
@@ -58,12 +64,16 @@ public final class DoctorShieldMenu implements CommandExecutor, Listener {
             sender.sendMessage(Component.text("Only an in-game player can use /shield.", NamedTextColor.RED));
             return true;
         }
+        openFor(player);
+        return true;
+    }
+
+    public void openFor(Player player) {
         if (!isLivingDoctor(player)) {
             player.sendMessage(Component.text("Only a living doctor can use /shield.", NamedTextColor.RED));
-            return true;
+            return;
         }
         openSelectMenu(player);
-        return true;
     }
 
     private void openSelectMenu(Player doctor) {
@@ -74,8 +84,10 @@ public final class DoctorShieldMenu implements CommandExecutor, Listener {
             return;
         }
 
-        List<PlayerRecord> candidates = gameManager.getLivingRecords().stream()
+        // List EVERY participant (alive OR dead) except the doctor — identical appearance!
+        List<PlayerRecord> candidates = gameManager.getAllRecords().stream()
                 .filter(r -> !r.getUuid().equals(doctor.getUniqueId()))
+                .sorted(Comparator.comparing(PlayerRecord::getName, String.CASE_INSENSITIVE_ORDER))
                 .toList();
 
         int size = Math.max(9, ((candidates.size() + 8) / 9) * 9);
@@ -146,8 +158,9 @@ public final class DoctorShieldMenu implements CommandExecutor, Listener {
         ShieldRules shields = gameManager.getShields();
         if (holder instanceof SelectTargetHolder) {
             PlayerRecord targetRec = gameManager.getRecord(clickedUuid);
-            boolean targetAlive = targetRec != null && targetRec.isAlive();
-            ShieldRules.PlaceResult res = shields.placeShield(doctor.getUniqueId(), clickedUuid, true, targetAlive);
+            if (targetRec == null) return;
+            // Dead targets return PLACED with a silent decoy slot so nothing reveals who is dead
+            ShieldRules.PlaceResult res = shields.placeShield(doctor.getUniqueId(), clickedUuid, true, targetRec.isAlive());
             switch (res) {
                 case PLACED -> {
                     doctor.closeInventory();
@@ -165,10 +178,13 @@ public final class DoctorShieldMenu implements CommandExecutor, Listener {
         } else if (holder instanceof MoveShieldHolder moveHolder) {
             PlayerRecord fromRec = gameManager.getRecord(clickedUuid);
             PlayerRecord toRec = gameManager.getRecord(moveHolder.newTargetUuid);
-            boolean toAlive = toRec != null && toRec.isAlive();
-            ShieldRules.PlaceResult res = shields.moveShield(doctor.getUniqueId(), clickedUuid, moveHolder.newTargetUuid, true, toAlive);
+            if (toRec == null) {
+                doctor.closeInventory();
+                return;
+            }
+            ShieldRules.PlaceResult res = shields.moveShield(doctor.getUniqueId(), clickedUuid, moveHolder.newTargetUuid, true, toRec.isAlive());
             doctor.closeInventory();
-            if (res == ShieldRules.PlaceResult.PLACED && toRec != null) {
+            if (res == ShieldRules.PlaceResult.PLACED) {
                 doctor.sendMessage(Component.text("Moved shield from " + (fromRec != null ? fromRec.getName() : "player")
                         + " to " + toRec.getName() + ".", NamedTextColor.GREEN));
             } else {

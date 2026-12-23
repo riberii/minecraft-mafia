@@ -2,7 +2,10 @@ package dev.riberii.mafia.command;
 
 import dev.riberii.mafia.config.PluginConfig;
 import dev.riberii.mafia.config.PluginConfig.GraceBlockMode;
+import dev.riberii.mafia.config.PluginConfig.VoteMode;
+import dev.riberii.mafia.core.PlayerRecord;
 import dev.riberii.mafia.game.GameManager;
+import dev.riberii.mafia.game.WorldGenManager;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
@@ -27,32 +30,40 @@ public final class MafiaCommand implements TabExecutor {
 
     private static final List<String> SUBCOMMANDS = List.of(
             "add", "addall", "remove", "clearplayers", "list",
-            "role", "reveals", "shields",
-            "cooldown", "countdown", "combattag", "grace",
-            "meeting", "discussion", "votetime", "testtimer",
-            "shieldpop", "announce", "chat",
+            "role", "reveals", "shields", "vigilantekills",
+            "cooldown", "countdown", "combattag", "combatlog", "meetingdc", "grace",
+            "meeting", "discussion", "votetime", "votemode", "votevoice", "testtimer",
+            "shieldpop", "announce", "chat", "dimension",
             "border", "circleradius", "sound",
-            "setspawn", "clearspawn",
+            "setspawn", "clearspawn", "eliminate", "newgen",
             "reload", "start", "skip", "stop"
     );
 
-    private static final List<String> ROLES = List.of("killer", "detective", "doctor");
+    private static final List<String> ROLES = List.of("killer", "detective", "doctor", "scientist", "vigilante");
     private static final List<String> TEST_TIMERS = List.of("grace", "cooldown", "countdown", "meeting", "discussion", "vote");
     private static final List<String> SOUND_TARGETS = List.of("death", "shieldpop");
     private static final List<String> SOUND_FIELDS = List.of("sound", "volume", "pitch", "test");
     private static final List<String> BORDER_FIELDS = List.of("start", "end", "minutes");
+    private static final List<String> DIMENSIONS = List.of("nether", "end");
 
     private final PluginConfig config;
     private final GameManager gameManager;
+    private final WorldGenManager worldGenManager;
 
-    public MafiaCommand(PluginConfig config, GameManager gameManager) {
+    public MafiaCommand(PluginConfig config, GameManager gameManager, WorldGenManager worldGenManager) {
         this.config = config;
         this.gameManager = gameManager;
+        this.worldGenManager = worldGenManager;
     }
 
     @Override
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command,
                              @NotNull String label, @NotNull String[] args) {
+        if (sender instanceof Player player && gameManager.getPhase().isActive()
+                && gameManager.isAliveParticipant(player.getUniqueId())) {
+            sender.sendMessage(Component.text("You cannot use /mafia while alive in a game.", NamedTextColor.RED));
+            return true;
+        }
         if (!sender.hasPermission("mafia.admin")) {
             sender.sendMessage(Component.text("You do not have permission to use this command.", NamedTextColor.RED));
             return true;
@@ -72,22 +83,35 @@ public final class MafiaCommand implements TabExecutor {
             case "role" -> handleRole(sender, args);
             case "reveals" -> handleReveals(sender, args);
             case "shields" -> handleShields(sender, args);
+            case "vigilantekills" -> handleVigilanteKills(sender, args);
             case "cooldown" -> handleCooldown(sender, args);
             case "countdown" -> handleCountdown(sender, args);
             case "combattag" -> handleCombatTag(sender, args);
+            case "combatlog" -> handleToggle(sender, args, "combatlog", config::setCombatLogKills,
+                    "Combat logging kills enabled.", "Combat logging kills disabled.");
+            case "meetingdc" -> handleToggle(sender, args, "meetingdc", config::setMeetingDisconnectKills,
+                    "Disconnecting during a meeting now kills the player.", "Disconnecting during a meeting no longer kills the player.");
             case "grace" -> handleGrace(sender, args);
             case "meeting" -> handleMeeting(sender, args);
             case "discussion" -> handleDiscussion(sender, args);
             case "votetime" -> handleVoteTime(sender, args);
+            case "votemode" -> handleVoteMode(sender, args);
+            case "votevoice" -> handleToggle(sender, args, "votevoice", config::setVoteVoiceEnabled,
+                    "Living voice chat is ON during voting.", "Living voice chat is MUTED during voting.");
             case "testtimer" -> handleTestTimer(sender, args);
             case "shieldpop" -> handleShieldPop(sender, args);
-            case "announce" -> handleAnnounce(sender, args);
-            case "chat" -> handleChat(sender, args);
+            case "announce" -> handleToggle(sender, args, "announce", config::setAnnounceDeaths,
+                    "Death announcements turned ON (shows killer/innocent).", "Death announcements turned OFF.");
+            case "chat" -> handleToggle(sender, args, "chat", config::setDiscussionChatEnabled,
+                    "Living text chat turned ON for meeting discussion only.", "Living text chat turned OFF at all times.");
+            case "dimension" -> handleDimension(sender, args);
             case "border" -> handleBorder(sender, args);
             case "circleradius" -> handleCircleRadius(sender, args);
             case "sound" -> handleSound(sender, args);
             case "setspawn" -> handleSetSpawn(sender);
             case "clearspawn" -> handleClearSpawn(sender);
+            case "eliminate" -> handleEliminate(sender, args);
+            case "newgen" -> worldGenManager.runNewGen(sender);
             case "reload" -> handleReload(sender);
             case "start" -> handleStart(sender, args);
             case "skip" -> {
@@ -137,12 +161,14 @@ public final class MafiaCommand implements TabExecutor {
     }
 
     private void handleAddAll(CommandSender sender) {
+        // Always clears existing player list first
+        config.clearPlayers();
         Map<UUID, String> online = new LinkedHashMap<>();
         for (Player p : Bukkit.getOnlinePlayers()) {
             online.put(p.getUniqueId(), p.getName());
         }
-        int added = config.addPlayers(online);
-        sender.sendMessage(Component.text("Added " + added + " new online player(s) (" + config.getPlayers().size() + " total on list).", NamedTextColor.GREEN));
+        config.addPlayers(online);
+        sender.sendMessage(Component.text("Cleared list and added " + online.size() + " online player(s).", NamedTextColor.GREEN));
     }
 
     private void handleRemove(CommandSender sender, String[] args) {
@@ -183,27 +209,35 @@ public final class MafiaCommand implements TabExecutor {
         sender.sendMessage(Component.text("Roles: killer=" + config.getKillerCount()
                 + ", detective=" + config.getDetectiveCount()
                 + ", doctor=" + config.getDoctorCount()
-                + " | Reveals=" + config.getDetectiveReveals()
-                + " | Shields=" + config.getDoctorShields(), NamedTextColor.AQUA));
-        sender.sendMessage(Component.text("Grace: " + config.getGraceMinutes() + " min (" + config.getGraceBlockMode().name().toLowerCase(Locale.ROOT) + ")"
-                + " | Cooldown: " + config.getKillerCooldownMinutes() + " min"
-                + " | Countdown: " + config.getInnocentCountdownMinutes() + " min"
-                + " | Combat tag: " + config.getCombatTagSeconds() + " s", NamedTextColor.GRAY));
-        sender.sendMessage(Component.text("Meeting: every " + config.getMeetingIntervalMinutes() + " min"
-                + " | Discussion: " + config.getDiscussionSeconds() + " s"
-                + " | Vote: " + config.getVoteSeconds() + " s"
-                + " | Circle radius: " + config.getMeetingCircleRadius(), NamedTextColor.GRAY));
-        sender.sendMessage(Component.text("Shield pop (meeting): " + (config.isMeetingShieldPopTeleport() ? "teleport" : "stay")
-                + " | Announcements: " + (config.isAnnounceDeaths() ? "on" : "off")
-                + " | Discussion chat: " + (config.isDiscussionChatEnabled() ? "on" : "off"), NamedTextColor.GRAY));
-        sender.sendMessage(Component.text("Border: " + config.getBorderStart() + " -> " + config.getBorderEnd()
-                + " over " + config.getBorderShrinkMinutes() + " min"
-                + " | Spawn: " + formatSpawnSummary(), NamedTextColor.GRAY));
-        sender.sendMessage(Component.text("Sounds: death=" + config.getDeathSound()
-                + " (vol=" + config.getDeathSoundVolume() + ", pitch=" + config.getDeathSoundPitch() + ")"
-                + " | shieldpop=" + config.getShieldPopSound()
-                + " (vol=" + config.getShieldPopSoundVolume() + ", pitch=" + config.getShieldPopSoundPitch() + ")", NamedTextColor.GRAY));
+                + ", scientist=" + config.getScientistCount()
+                + ", vigilante=" + config.getVigilanteCount() + " (exp)", NamedTextColor.AQUA));
+        sender.sendMessage(Component.text("Abilities: reveals=" + config.getDetectiveReveals()
+                + ", shields=" + config.getDoctorShields()
+                + ", vigilantekills=" + config.getVigilanteKills(), NamedTextColor.GRAY));
+        sender.sendMessage(Component.text("Grace: " + config.getGraceMinutes() + "m (" + config.getGraceBlockMode().name().toLowerCase(Locale.ROOT) + ")"
+                + " | Cooldown: " + config.getKillerCooldownMinutes() + "m"
+                + " | Countdown: " + config.getInnocentCountdownMinutes() + "m"
+                + " | Combat tag: " + config.getCombatTagSeconds() + "s (kill=" + onOff(config.isCombatLogKills()) + ")", NamedTextColor.GRAY));
+        sender.sendMessage(Component.text("Meeting: every " + config.getMeetingIntervalMinutes() + "m"
+                + " | Discussion: " + config.getDiscussionSeconds() + "s"
+                + " | Vote: " + config.getVoteSeconds() + "s (" + config.getVoteMode().name().toLowerCase(Locale.ROOT) + ")"
+                + " | Vote voice: " + onOff(config.isVoteVoiceEnabled()), NamedTextColor.GRAY));
+        sender.sendMessage(Component.text("Meeting DC kills: " + onOff(config.isMeetingDisconnectKills())
+                + " | Shield pop (meeting): " + (config.isMeetingShieldPopTeleport() ? "teleport" : "stay")
+                + " | Announce: " + onOff(config.isAnnounceDeaths())
+                + " | Chat: " + onOff(config.isDiscussionChatEnabled()), NamedTextColor.GRAY));
+        sender.sendMessage(Component.text("Dimensions: nether=" + onOff(config.isNetherEnabled())
+                + ", end=" + onOff(config.isEndEnabled())
+                + " | Border: " + config.getBorderStart() + " -> " + config.getBorderEnd() + " (" + config.getBorderShrinkMinutes() + "m)"
+                + " | Radius: " + config.getMeetingCircleRadius(), NamedTextColor.GRAY));
+        sender.sendMessage(Component.text("Spawn: " + formatSpawnSummary()
+                + " | Sounds: death=" + config.getDeathSound() + " (" + config.getDeathSoundVolume() + "/" + config.getDeathSoundPitch() + ")"
+                + ", shieldpop=" + config.getShieldPopSound() + " (" + config.getShieldPopSoundVolume() + "/" + config.getShieldPopSoundPitch() + ")", NamedTextColor.GRAY));
         sender.sendMessage(Component.text("Tip: /mafia list test shows test-mode timers.", NamedTextColor.DARK_GRAY));
+    }
+
+    private String onOff(boolean b) {
+        return b ? "on" : "off";
     }
 
     private String formatSpawnSummary() {
@@ -216,7 +250,7 @@ public final class MafiaCommand implements TabExecutor {
 
     private void handleRole(CommandSender sender, String[] args) {
         if (args.length < 3) {
-            sender.sendMessage(Component.text("Usage: /mafia role <killer|detective|doctor> <count>", NamedTextColor.RED));
+            sender.sendMessage(Component.text("Usage: /mafia role <killer|detective|doctor|scientist|vigilante> <count>", NamedTextColor.RED));
             return;
         }
         String role = args[1].toLowerCase(Locale.ROOT);
@@ -229,8 +263,10 @@ public final class MafiaCommand implements TabExecutor {
             case "killer" -> config.setKillerCount(count);
             case "detective" -> config.setDetectiveCount(count);
             case "doctor" -> config.setDoctorCount(count);
+            case "scientist" -> config.setScientistCount(count);
+            case "vigilante" -> config.setVigilanteCount(count);
             default -> {
-                sender.sendMessage(Component.text("Unknown role. Use killer, detective, or doctor.", NamedTextColor.RED));
+                sender.sendMessage(Component.text("Unknown role. Use killer, detective, doctor, scientist, or vigilante.", NamedTextColor.RED));
                 return;
             }
         }
@@ -263,6 +299,20 @@ public final class MafiaCommand implements TabExecutor {
         }
         config.setDoctorShields(count);
         sender.sendMessage(Component.text("Set doctor shields per game to " + count + ".", NamedTextColor.GREEN));
+    }
+
+    private void handleVigilanteKills(CommandSender sender, String[] args) {
+        if (args.length < 2) {
+            sender.sendMessage(Component.text("Usage: /mafia vigilantekills <count>", NamedTextColor.RED));
+            return;
+        }
+        Integer count = parseNonNegativeInt(args[1]);
+        if (count == null) {
+            sender.sendMessage(Component.text("Count must be a non-negative integer.", NamedTextColor.RED));
+            return;
+        }
+        config.setVigilanteKills(count);
+        sender.sendMessage(Component.text("Set vigilante free innocent kills to " + count + ".", NamedTextColor.GREEN));
     }
 
     private void handleCooldown(CommandSender sender, String[] args) {
@@ -305,6 +355,57 @@ public final class MafiaCommand implements TabExecutor {
         }
         config.setCombatTagSeconds(seconds);
         sender.sendMessage(Component.text("Set combat-log tag duration to " + seconds + " second(s).", NamedTextColor.GREEN));
+    }
+
+    private void handleToggle(CommandSender sender, String[] args, String name,
+                              java.util.function.Consumer<Boolean> setter, String onMsg, String offMsg) {
+        if (args.length < 2) {
+            sender.sendMessage(Component.text("Usage: /mafia " + name + " <on|off>", NamedTextColor.RED));
+            return;
+        }
+        switch (args[1].toLowerCase(Locale.ROOT)) {
+            case "on" -> { setter.accept(true); sender.sendMessage(Component.text(onMsg, NamedTextColor.GREEN)); }
+            case "off" -> { setter.accept(false); sender.sendMessage(Component.text(offMsg, NamedTextColor.GREEN)); }
+            default -> sender.sendMessage(Component.text("Use 'on' or 'off'.", NamedTextColor.RED));
+        }
+    }
+
+    private void handleVoteMode(CommandSender sender, String[] args) {
+        if (args.length < 2) {
+            sender.sendMessage(Component.text("Usage: /mafia votemode <public|anonymous>", NamedTextColor.RED));
+            return;
+        }
+        VoteMode mode = VoteMode.parse(args[1]);
+        if (mode == null) {
+            sender.sendMessage(Component.text("Use 'public' or 'anonymous'.", NamedTextColor.RED));
+            return;
+        }
+        config.setVoteMode(mode);
+        sender.sendMessage(Component.text("Vote mode set to: " + mode.name().toLowerCase(Locale.ROOT) + ".", NamedTextColor.GREEN));
+    }
+
+    private void handleDimension(CommandSender sender, String[] args) {
+        if (args.length < 3) {
+            sender.sendMessage(Component.text("Usage: /mafia dimension <nether|end> <on|off>", NamedTextColor.RED));
+            return;
+        }
+        String dim = args[1].toLowerCase(Locale.ROOT);
+        boolean enabled;
+        if (args[2].equalsIgnoreCase("on")) enabled = true;
+        else if (args[2].equalsIgnoreCase("off")) enabled = false;
+        else {
+            sender.sendMessage(Component.text("Use 'on' or 'off'.", NamedTextColor.RED));
+            return;
+        }
+        switch (dim) {
+            case "nether" -> config.setNetherEnabled(enabled);
+            case "end" -> config.setEndEnabled(enabled);
+            default -> {
+                sender.sendMessage(Component.text("Use 'nether' or 'end'.", NamedTextColor.RED));
+                return;
+            }
+        }
+        sender.sendMessage(Component.text("Dimension '" + dim + "' turned " + (enabled ? "ON" : "OFF") + ".", NamedTextColor.GREEN));
     }
 
     private void handleGrace(CommandSender sender, String[] args) {
@@ -425,42 +526,6 @@ public final class MafiaCommand implements TabExecutor {
         }
     }
 
-    private void handleAnnounce(CommandSender sender, String[] args) {
-        if (args.length < 2) {
-            sender.sendMessage(Component.text("Usage: /mafia announce <on|off>", NamedTextColor.RED));
-            return;
-        }
-        switch (args[1].toLowerCase(Locale.ROOT)) {
-            case "on" -> {
-                config.setAnnounceDeaths(true);
-                sender.sendMessage(Component.text("Death announcements turned ON (shows killer/innocent).", NamedTextColor.GREEN));
-            }
-            case "off" -> {
-                config.setAnnounceDeaths(false);
-                sender.sendMessage(Component.text("Death announcements turned OFF.", NamedTextColor.GREEN));
-            }
-            default -> sender.sendMessage(Component.text("Use 'on' or 'off'.", NamedTextColor.RED));
-        }
-    }
-
-    private void handleChat(CommandSender sender, String[] args) {
-        if (args.length < 2) {
-            sender.sendMessage(Component.text("Usage: /mafia chat <on|off>", NamedTextColor.RED));
-            return;
-        }
-        switch (args[1].toLowerCase(Locale.ROOT)) {
-            case "on" -> {
-                config.setDiscussionChatEnabled(true);
-                sender.sendMessage(Component.text("Living text chat turned ON for meeting discussion only.", NamedTextColor.GREEN));
-            }
-            case "off" -> {
-                config.setDiscussionChatEnabled(false);
-                sender.sendMessage(Component.text("Living text chat turned OFF at all times.", NamedTextColor.GREEN));
-            }
-            default -> sender.sendMessage(Component.text("Use 'on' or 'off'.", NamedTextColor.RED));
-        }
-    }
-
     private void handleMeeting(CommandSender sender, String[] args) {
         if (args.length < 2) {
             sender.sendMessage(Component.text("Usage: /mafia meeting <minutes|now>", NamedTextColor.RED));
@@ -482,7 +547,6 @@ public final class MafiaCommand implements TabExecutor {
     }
 
     private void handleBorder(CommandSender sender, String[] args) {
-        // Support single-field edit: /mafia border <start|end|minutes> <value>
         if (args.length == 3) {
             String field = args[1].toLowerCase(Locale.ROOT);
             switch (field) {
@@ -556,11 +620,9 @@ public final class MafiaCommand implements TabExecutor {
         String target = args[1].toLowerCase(Locale.ROOT);
         String field = args[2].toLowerCase(Locale.ROOT);
         boolean isDeath;
-        if (target.equals("death")) {
-            isDeath = true;
-        } else if (target.equals("shieldpop")) {
-            isDeath = false;
-        } else {
+        if (target.equals("death")) isDeath = true;
+        else if (target.equals("shieldpop")) isDeath = false;
+        else {
             sender.sendMessage(Component.text("Use 'death' or 'shieldpop'.", NamedTextColor.RED));
             return;
         }
@@ -623,6 +685,18 @@ public final class MafiaCommand implements TabExecutor {
         sender.sendMessage(Component.text("Cleared custom spawn. Game will use the world default spawn.", NamedTextColor.GREEN));
     }
 
+    private void handleEliminate(CommandSender sender, String[] args) {
+        if (args.length < 2) {
+            sender.sendMessage(Component.text("Usage: /mafia eliminate <player>", NamedTextColor.RED));
+            return;
+        }
+        if (gameManager.eliminateByName(args[1])) {
+            sender.sendMessage(Component.text("Eliminated " + args[1] + ".", NamedTextColor.GREEN));
+        } else {
+            sender.sendMessage(Component.text("'" + args[1] + "' is not a living player in the active game.", NamedTextColor.RED));
+        }
+    }
+
     private void handleReload(CommandSender sender) {
         config.reload();
         sender.sendMessage(Component.text("Reloaded config.yml from disk.", NamedTextColor.GREEN));
@@ -630,11 +704,13 @@ public final class MafiaCommand implements TabExecutor {
 
     private void handleStart(CommandSender sender, String[] args) {
         boolean test = args.length >= 2 && args[1].equalsIgnoreCase("test");
-        String error = gameManager.startGame(test);
+        boolean auto = args.length >= 2 && args[1].equalsIgnoreCase("auto");
+        String error = gameManager.startGame(test, auto, sender);
         if (error != null) {
             sender.sendMessage(Component.text(error, NamedTextColor.RED));
         } else {
-            sender.sendMessage(Component.text("Started Mafia game" + (test ? " (test mode)." : "."), NamedTextColor.GREEN));
+            String modeLabel = auto ? " (auto mode)." : (test ? " (test mode)." : ".");
+            sender.sendMessage(Component.text("Started Mafia game" + modeLabel, NamedTextColor.GREEN));
         }
     }
 
@@ -672,6 +748,10 @@ public final class MafiaCommand implements TabExecutor {
     @Override
     public @Nullable List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command,
                                                 @NotNull String alias, @NotNull String[] args) {
+        if (sender instanceof Player player && gameManager.getPhase().isActive()
+                && gameManager.isAliveParticipant(player.getUniqueId())) {
+            return List.of();
+        }
         if (!sender.hasPermission("mafia.admin")) {
             return List.of();
         }
@@ -683,12 +763,16 @@ public final class MafiaCommand implements TabExecutor {
             return switch (sub) {
                 case "add" -> filterPrefix(Bukkit.getOnlinePlayers().stream().map(Player::getName).toList(), args[1]);
                 case "remove" -> filterPrefix(new ArrayList<>(config.getPlayers().values()), args[1]);
-                case "list", "start" -> filterPrefix(List.of("test"), args[1]);
+                case "eliminate" -> filterPrefix(gameManager.getLivingRecords().stream().map(PlayerRecord::getName).toList(), args[1]);
+                case "list" -> filterPrefix(List.of("test"), args[1]);
+                case "start" -> filterPrefix(List.of("test", "auto"), args[1]);
                 case "role" -> filterPrefix(ROLES, args[1]);
                 case "grace" -> filterPrefix(List.of("pvp", "all", "time"), args[1]);
                 case "shieldpop" -> filterPrefix(List.of("teleport", "stay"), args[1]);
-                case "announce", "chat" -> filterPrefix(List.of("on", "off"), args[1]);
-                case "meeting" -> filterPrefix(List.of("now", "30", "60"), args[1]);
+                case "votemode" -> filterPrefix(List.of("public", "anonymous"), args[1]);
+                case "announce", "chat", "votevoice", "meetingdc", "combatlog" -> filterPrefix(List.of("on", "off"), args[1]);
+                case "dimension" -> filterPrefix(DIMENSIONS, args[1]);
+                case "meeting" -> filterPrefix(List.of("now", "15", "20", "30", "60"), args[1]);
                 case "testtimer" -> filterPrefix(TEST_TIMERS, args[1]);
                 case "sound" -> filterPrefix(SOUND_TARGETS, args[1]);
                 case "border" -> filterPrefix(BORDER_FIELDS, args[1]);
@@ -698,7 +782,8 @@ public final class MafiaCommand implements TabExecutor {
         if (args.length == 3) {
             return switch (sub) {
                 case "sound" -> filterPrefix(SOUND_FIELDS, args[2]);
-                case "grace" -> args[1].equalsIgnoreCase("time") ? List.of("0", "5", "10") : List.of();
+                case "dimension" -> filterPrefix(List.of("on", "off"), args[2]);
+                case "grace" -> args[1].equalsIgnoreCase("time") ? List.of("0", "5", "7", "8", "10") : List.of();
                 case "testtimer" -> List.of("15", "20", "30", "60");
                 default -> List.of();
             };

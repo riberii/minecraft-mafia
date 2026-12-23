@@ -26,8 +26,8 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * Among Us-style vital signs screen for the living doctor.
- * Shows only alive/dead status — never roles, locations, or causes.
+ * Among Us-style vital signs screen for the living SCIENTIST only.
+ * Shows only alive/dead status — never roles, locations, or causes. Fits 30+ players.
  */
 public final class VitalSignsMenu implements CommandExecutor, Listener {
 
@@ -49,20 +49,24 @@ public final class VitalSignsMenu implements CommandExecutor, Listener {
             sender.sendMessage(Component.text("Only an in-game player can use /vitals.", NamedTextColor.RED));
             return true;
         }
-        if (!gameManager.getPhase().isActive()) {
-            player.sendMessage(Component.text("No game is currently running.", NamedTextColor.RED));
-            return true;
-        }
-        PlayerRecord rec = gameManager.getRecord(player.getUniqueId());
-        if (rec == null || !rec.isAlive() || rec.getRole() != Role.DOCTOR) {
-            player.sendMessage(Component.text("Only a living doctor can use /vitals.", NamedTextColor.RED));
-            return true;
-        }
-        open(player);
+        openFor(player);
         return true;
     }
 
-    private void open(Player doctor) {
+    public void openFor(Player player) {
+        if (!gameManager.getPhase().isActive()) {
+            player.sendMessage(Component.text("No game is currently running.", NamedTextColor.RED));
+            return;
+        }
+        PlayerRecord rec = gameManager.getRecord(player.getUniqueId());
+        if (rec == null || !rec.isAlive() || rec.getRole() != Role.SCIENTIST) {
+            player.sendMessage(Component.text("Only a living scientist can use /vitals.", NamedTextColor.RED));
+            return;
+        }
+        open(player);
+    }
+
+    private void open(Player scientist) {
         List<PlayerRecord> all = gameManager.getAllRecords().stream()
                 .sorted(Comparator.comparing(PlayerRecord::getName, String.CASE_INSENSITIVE_ORDER))
                 .toList();
@@ -98,7 +102,7 @@ public final class VitalSignsMenu implements CommandExecutor, Listener {
             inv.setItem(i, item);
         }
 
-        doctor.openInventory(inv);
+        scientist.openInventory(inv);
     }
 
     @EventHandler
