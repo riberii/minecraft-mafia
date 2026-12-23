@@ -100,7 +100,9 @@ public final class CountdownDisplay implements GameHooks {
                 bar.progress(progress);
             }
 
-            if (rec.isOnKillerCooldown(nowMs)) {
+            if (rec.isSneakyInvisible(nowMs)) {
+                // ImpostorAbilityManager displays remaining invisibility time on action bar
+            } else if (rec.isOnKillerCooldown(nowMs)) {
                 long remSec = (rec.getRemainingKillerCooldownMs(nowMs) + 999L) / 1000L;
                 player.sendActionBar(Component.text("Kill cooldown: " + GameManager.formatDuration(remSec), NamedTextColor.DARK_RED));
             } else if (gameManager.getPhase() == GamePhase.SURVIVAL && rec.isInCombat(nowMs)) {

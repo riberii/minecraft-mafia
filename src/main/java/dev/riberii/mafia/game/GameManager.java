@@ -60,6 +60,7 @@ public final class GameManager {
     private final SpecialItemManager specialItems;
     private final List<GameHooks> hooks = new ArrayList<>();
     private VoteResultsMenu voteResultsMenu;
+    private ImpostorAbilityManager impostorAbilities;
 
     private GamePhase phase = GamePhase.IDLE;
     private GameSettings settings;
@@ -98,6 +99,14 @@ public final class GameManager {
 
     public void setVoteResultsMenu(VoteResultsMenu voteResultsMenu) {
         this.voteResultsMenu = voteResultsMenu;
+    }
+
+    public void setImpostorAbilities(ImpostorAbilityManager impostorAbilities) {
+        this.impostorAbilities = impostorAbilities;
+    }
+
+    public boolean isMeetingFreezeActive() {
+        return phase.isMeeting() && settings != null && settings.meetingFreezeEnabled();
     }
 
     // --- State queries ---
@@ -199,12 +208,12 @@ public final class GameManager {
 
         GameSettings newSettings;
         if (autoMode) {
-            Optional<AutoConfigTable.Tier> tierOpt = AutoConfigTable.select(participantUuids.size(), config.getAutoTiers());
-            if (tierOpt.isEmpty()) {
+            Optional<AutoConfigTable.Row> rowOpt = AutoConfigTable.select(participantUuids.size(), config.getAutoTable());
+            if (rowOpt.isEmpty()) {
                 return "Auto mode requires between " + AutoConfigTable.MIN_AUTO_PLAYERS + " and "
                         + AutoConfigTable.MAX_AUTO_PLAYERS + " online listed players (currently " + participantUuids.size() + ").";
             }
-            newSettings = buildAutoSettings(tierOpt.get());
+            newSettings = buildAutoSettings(rowOpt.get());
         } else {
             newSettings = buildSettings(testMode);
         }
@@ -212,6 +221,8 @@ public final class GameManager {
         RoleAllocator.ValidationResult validation = RoleAllocator.validate(
                 participantUuids.size(),
                 newSettings.killerCount(),
+                newSettings.bossCount(),
+                newSettings.sneakyCount(),
                 newSettings.detectiveCount(),
                 newSettings.doctorCount(),
                 newSettings.scientistCount(),
@@ -249,6 +260,8 @@ public final class GameManager {
         Map<UUID, Role> assigned = RoleAllocator.assign(
                 participantUuids,
                 newSettings.killerCount(),
+                newSettings.bossCount(),
+                newSettings.sneakyCount(),
                 newSettings.detectiveCount(),
                 newSettings.doctorCount(),
                 newSettings.scientistCount(),
@@ -324,18 +337,23 @@ public final class GameManager {
     }
 
     private void sendAutoSummary(CommandSender sender, int playerCount, GameSettings s) {
+        int normalKillers = Math.max(0, s.killerCount() - s.bossCount() - s.sneakyCount());
         sender.sendMessage(Component.text("=== Auto Settings Applied (" + playerCount + " players, game only) ===", NamedTextColor.GOLD));
-        sender.sendMessage(Component.text("Roles: killer=" + s.killerCount()
-                + ", detective=" + s.detectiveCount()
-                + ", doctor=" + s.doctorCount()
-                + ", scientist=" + s.scientistCount()
-                + ", vigilante=0", NamedTextColor.AQUA));
+        sender.sendMessage(Component.text("Impostors: " + s.killerCount()
+                + " (Normal=" + normalKillers + ", Boss=" + s.bossCount() + ", Sneaky=" + s.sneakyCount() + ")"
+                + " | Det=" + s.detectiveCount()
+                + ", Doc=" + s.doctorCount()
+                + ", Sci=" + s.scientistCount()
+                + ", Vig=0", NamedTextColor.AQUA));
         sender.sendMessage(Component.text("Abilities: reveals=" + s.detectiveReveals()
-                + ", shields=" + s.doctorShields(), NamedTextColor.GRAY));
-        sender.sendMessage(Component.text("Border: " + s.borderStart() + " -> " + s.borderEnd()
+                + ", shields=" + s.doctorShields()
+                + ", sneaky=" + s.sneakyDurationSeconds() + "s/" + s.sneakyCooldownSeconds() + "s"
+                + ", lightsout=" + s.lightsOutSeconds() + "s"
+                + ", dmg=" + String.format(java.util.Locale.ROOT, "%.2fx", s.killerDamageMultiplier()), NamedTextColor.GRAY));
+        sender.sendMessage(Component.text("Border: " + (int) s.borderStart() + " -> " + (int) s.borderEnd()
                 + " over " + (s.borderShrinkSeconds() / 60L) + "m", NamedTextColor.GRAY));
         sender.sendMessage(Component.text("Timers: grace=" + (s.graceSeconds() / 60L) + "m"
-                + ", cooldown=" + (s.killerCooldownSeconds() / 60L) + "m"
+                + ", cooldown=" + formatCooldown(s.killerCooldownSeconds())
                 + ", countdown=" + (s.innocentCountdownSeconds() / 60L) + "m"
                 + ", combatTag=" + s.combatTagSeconds() + "s", NamedTextColor.GRAY));
         sender.sendMessage(Component.text("Meeting: every " + (s.meetingIntervalSeconds() / 60L) + "m"
@@ -809,6 +827,8 @@ public final class GameManager {
         Role role = record.getRole();
         NamedTextColor color = switch (role) {
             case KILLER -> NamedTextColor.RED;
+            case MAFIA_BOSS -> NamedTextColor.DARK_RED;
+            case SNEAKY_MURDERER -> NamedTextColor.DARK_PURPLE;
             case DETECTIVE -> NamedTextColor.AQUA;
             case DOCTOR -> NamedTextColor.GREEN;
             case SCIENTIST -> NamedTextColor.DARK_AQUA;
@@ -825,21 +845,35 @@ public final class GameManager {
                 .append(Component.text(role.getDisplayName(), color, TextDecoration.BOLD))
                 .append(Component.text(" — " + roleSubtitle(role), NamedTextColor.GRAY)));
 
-        // Give every player a private role-specific handbook in hotbar slot 8 (index 7)
+        // Slot index 6 (7th hotbar slot): Boss Compass or Sneaky Shadow Cloak
+        if (role.isBoss()) {
+            specialItems.giveInSlot7(player, specialItems.createBossCompass(gameWorld));
+        } else if (role.isSneaky()) {
+            specialItems.giveInSlot7(player, specialItems.createSneakyInvisItem(settings.sneakyDurationSeconds(), settings.sneakyCooldownSeconds()));
+        }
+
+        // Slot index 7 (8th hotbar slot): private role-specific handbook
         specialItems.giveInSlot8(player, specialItems.createRoleHandbook(role, settings, records.size()));
 
-        // All special role items go in slot index 8 (9th hotbar slot)
-        switch (role) {
-            case DETECTIVE -> specialItems.giveInSlot9(player, specialItems.createDetectiveBook(settings.detectiveReveals()));
-            case DOCTOR -> specialItems.giveInSlot9(player, specialItems.createDoctorShieldItem());
-            case SCIENTIST -> specialItems.giveInSlot9(player, specialItems.createScientistVitalsItem());
-            default -> {}
+        // Slot index 8 (9th hotbar slot): Detective book, Doctor Barrier, Scientist clock, or Lights Out for impostors
+        if (role.isKiller()) {
+            if (settings.lightsOutSeconds() > 0) {
+                specialItems.giveInSlot9(player, specialItems.createLightsOutItem(settings.lightsOutSeconds()));
+            }
+        } else {
+            switch (role) {
+                case DETECTIVE -> specialItems.giveInSlot9(player, specialItems.createDetectiveBook(settings.detectiveReveals()));
+                case DOCTOR -> specialItems.giveInSlot9(player, specialItems.createDoctorShieldItem());
+                case SCIENTIST -> specialItems.giveInSlot9(player, specialItems.createScientistVitalsItem());
+                default -> {}
+            }
         }
     }
 
     private void broadcastGameSettings(GameSettings s, int totalPlayers) {
         String rolesLine = "Roles (" + totalPlayers + "p): "
-                + s.killerCount() + " killer" + (s.killerCount() == 1 ? "" : "s")
+                + s.killerCount() + " impostor" + (s.killerCount() == 1 ? "" : "s")
+                + " (Boss=" + s.bossCount() + ", Sneaky=" + s.sneakyCount() + ")"
                 + ", " + s.detectiveCount() + " detective" + (s.detectiveCount() == 1 ? "" : "s")
                 + " (" + s.detectiveReveals() + " rev)"
                 + ", " + s.doctorCount() + " doctor" + (s.doctorCount() == 1 ? "" : "s")
@@ -848,34 +882,61 @@ public final class GameManager {
                 + (s.vigilanteCount() > 0 ? ", " + s.vigilanteCount() + " vigilante" + (s.vigilanteCount() == 1 ? "" : "s") + " (" + s.vigilanteFreeKills() + " free)" : "");
         broadcast(Component.text("=== Game Settings ===", NamedTextColor.GOLD));
         broadcast(Component.text(rolesLine, NamedTextColor.AQUA));
+        broadcast(Component.text("Impostors: damage=" + String.format(java.util.Locale.ROOT, "%.2fx", s.killerDamageMultiplier())
+                + " | killer CD=" + formatCooldown(s.killerCooldownSeconds())
+                + " | Lights Out=" + (s.lightsOutSeconds() <= 0 ? "off" : s.lightsOutSeconds() + "s (1 team use)")
+                + " | Sneaky=" + s.sneakyDurationSeconds() + "s/" + s.sneakyCooldownSeconds() + "s", NamedTextColor.GRAY));
         broadcast(Component.text("Timers: grace=" + formatDuration(s.graceSeconds())
                 + " (" + (s.graceBlockAllDamage() ? "all dmg off" : "PvP off") + ")"
-                + " | killer CD=" + formatDuration(s.killerCooldownSeconds())
-                + " | innocent CD=" + formatDuration(s.innocentCountdownSeconds()), NamedTextColor.GRAY));
-        broadcast(Component.text("Meetings: every " + formatDuration(s.meetingIntervalSeconds())
-                + " | discussion=" + formatDuration(s.discussionSeconds())
+                + " | innocent CD=" + formatDuration(s.innocentCountdownSeconds())
+                + " | meeting every " + formatDuration(s.meetingIntervalSeconds())
+                + " | discuss=" + formatDuration(s.discussionSeconds())
                 + " | vote=" + formatDuration(s.voteSeconds())
-                + " (" + (s.publicVoteMode() ? "public" : "anonymous") + ")"
-                + " | vote voice=" + (s.voteVoice() ? "on" : "muted"), NamedTextColor.GRAY));
+                + " (" + (s.publicVoteMode() ? "public" : "anonymous") + ")", NamedTextColor.GRAY));
         broadcast(Component.text("Border: " + (int) s.borderStart() + " -> " + (int) s.borderEnd()
                 + " over " + formatDuration(s.borderShrinkSeconds())
                 + " | chat=" + (s.discussionChat() ? "discussion" : "off")
-                + " | announce=" + (s.announceDeaths() ? "on" : "off")
-                + " | combatlog=" + (s.combatLogKills() ? "on (" + s.combatTagSeconds() + "s)" : "off")
+                + " | voteVoice=" + (s.voteVoice() ? "on" : "muted")
+                + " | meetReveal=" + (s.meetingRevealAllowed() ? "on" : "off")
+                + " | meetFreeze=" + (s.meetingFreezeEnabled() ? "on" : "off")
+                + " | announce=" + (s.announceDeaths() ? "on" : "off"), NamedTextColor.GRAY));
+        broadcast(Component.text("CombatLog=" + (s.combatLogKills() ? "on (" + s.combatTagSeconds() + "s)" : "off")
                 + " | meetingDC=" + (s.meetingDisconnectKills() ? "on" : "off")
                 + " | Nether/End=" + (s.netherEnabled() ? "on" : "off") + "/" + (s.endEnabled() ? "on" : "off"), NamedTextColor.GRAY));
         broadcast(Component.text("Check your role handbook in hotbar slot 8 for full details.", NamedTextColor.YELLOW));
     }
 
     private String roleSubtitle(Role role) {
+        String cdLabel = formatCooldown(settings.killerCooldownSeconds());
         return switch (role) {
-            case KILLER -> "Eliminate innocents. Cooldown: " + formatDuration(settings.killerCooldownSeconds()) + ".";
+            case KILLER -> "Eliminate innocents. " + cdLabel + ".";
+            case MAFIA_BOSS -> "Track impostors with your Boss Compass. " + cdLabel + ".";
+            case SNEAKY_MURDERER -> "Use Shadow Cloak to vanish. " + cdLabel + ".";
             case DETECTIVE -> "Right-click a player with your book to reveal their role.";
-            case DOCTOR -> "Use your shield item or /shield to protect players.";
+            case DOCTOR -> "Use your Barrier item or /shield to protect players.";
             case SCIENTIST -> "Use your clock item or /vitals to check vital signs.";
-            case VIGILANTE -> "Eliminate killers. You have " + settings.vigilanteFreeKills() + " free innocent kill(s).";
-            case INNOCENT -> "Survive and uncover the killers at meetings.";
+            case VIGILANTE -> "Eliminate impostors. You have " + settings.vigilanteFreeKills() + " free innocent kill(s).";
+            case INNOCENT -> "Survive and uncover the impostors at meetings.";
         };
+    }
+
+    public static String formatCooldown(long seconds) {
+        return seconds <= 0 ? "No cooldown" : "Cooldown: " + formatDuration(seconds);
+    }
+
+    public void revealAllRoles(CommandSender sender) {
+        if (!phase.isActive()) {
+            sender.sendMessage(Component.text("No game is currently running.", NamedTextColor.RED));
+            return;
+        }
+        sender.sendMessage(Component.text("=== Player Roles (" + records.size() + " players) ===", NamedTextColor.GOLD));
+        for (PlayerRecord rec : records.values()) {
+            NamedTextColor c = rec.getRole().isKiller() ? NamedTextColor.RED : NamedTextColor.GREEN;
+            String state = rec.isAlive() ? (rec.isDisconnected() ? "ALIVE/DC" : "ALIVE") : "DEAD";
+            sender.sendMessage(Component.text(" - " + rec.getName() + ": ", NamedTextColor.WHITE)
+                    .append(Component.text(rec.getRole().getDisplayName(), c, TextDecoration.BOLD))
+                    .append(Component.text(" [" + state + "]", rec.isAlive() ? NamedTextColor.GRAY : NamedTextColor.DARK_GRAY)));
+        }
     }
 
     public void makeSpectator(Player player) {
@@ -917,6 +978,9 @@ public final class GameManager {
 
     public void handleQuit(Player player) {
         if (!phase.isActive()) return;
+        if (impostorAbilities != null) {
+            impostorAbilities.onPlayerQuit(player.getUniqueId());
+        }
         PlayerRecord record = records.get(player.getUniqueId());
         if (record == null) return;
 
@@ -1025,6 +1089,8 @@ public final class GameManager {
                 config.getBorderShrinkMinutes() * 60L,
                 config.getMeetingCircleRadius(),
                 config.getKillerCount(),
+                config.getBossCount(),
+                config.getSneakyCount(),
                 config.getDetectiveCount(),
                 config.getDoctorCount(),
                 config.getScientistCount(),
@@ -1032,6 +1098,10 @@ public final class GameManager {
                 config.getDetectiveReveals(),
                 config.getDoctorShields(),
                 config.getVigilanteKills(),
+                config.getSneakyDurationSeconds(),
+                config.getSneakyCooldownSeconds(),
+                config.getLightsOutSeconds(),
+                config.getKillerDamageMultiplier(),
                 config.getGraceBlockMode() == PluginConfig.GraceBlockMode.ALL,
                 config.isMeetingShieldPopTeleport(),
                 config.isAnnounceDeaths(),
@@ -1040,34 +1110,42 @@ public final class GameManager {
                 config.getVoteMode() == PluginConfig.VoteMode.PUBLIC,
                 config.isMeetingDisconnectKills(),
                 config.isCombatLogKills(),
+                config.isMeetingRevealAllowed(),
+                config.isMeetingFreezeEnabled(),
                 config.isNetherEnabled(),
                 config.isEndEnabled()
         );
     }
 
-    private GameSettings buildAutoSettings(AutoConfigTable.Tier tier) {
+    private GameSettings buildAutoSettings(AutoConfigTable.Row row) {
         return new GameSettings(
                 false,
                 true,
-                tier.graceMinutes() * 60L,
-                tier.killerCooldownMinutes() * 60L,
-                tier.innocentCountdownMinutes() * 60L,
-                config.getCombatTagSeconds(), // Combat tag stays as configured
-                tier.meetingIntervalMinutes() * 60L,
-                tier.discussionSeconds(),
-                tier.voteSeconds(),
-                tier.borderStart(),
-                tier.borderEnd(),
-                tier.borderShrinkMinutes() * 60L,
+                row.graceMinutes() * 60L,
+                AutoConfigTable.SHARED_KILLER_COOLDOWN_MINUTES * 60L,
+                AutoConfigTable.SHARED_INNOCENT_COUNTDOWN_MINUTES * 60L,
+                config.getCombatTagSeconds(),
+                row.meetingIntervalMinutes() * 60L,
+                row.discussionSeconds(),
+                row.voteSeconds(),
+                row.borderStart(),
+                row.borderEnd(),
+                row.borderShrinkMinutes() * 60L,
                 config.getMeetingCircleRadius(),
-                tier.killers(),
-                tier.detectives(),
-                tier.doctors(),
-                tier.scientists(),
-                0, // Experimental role is ALWAYS 0 in auto
-                tier.detectiveReveals(),
-                tier.doctorShields(),
+                row.impostors(),
+                row.boss(),
+                row.sneaky(),
+                row.detectives(),
+                row.doctors(),
+                row.scientists(),
+                AutoConfigTable.SHARED_VIGILANTE,
+                row.reveals(),
+                row.shields(),
                 config.getVigilanteKills(),
+                AutoConfigTable.SHARED_SNEAKY_DURATION_SECONDS,
+                AutoConfigTable.SHARED_SNEAKY_COOLDOWN_SECONDS,
+                AutoConfigTable.SHARED_LIGHTS_OUT_SECONDS,
+                AutoConfigTable.SHARED_KILLER_DAMAGE_MULTIPLIER,
                 config.getGraceBlockMode() == PluginConfig.GraceBlockMode.ALL,
                 config.isMeetingShieldPopTeleport(),
                 config.isAnnounceDeaths(),
@@ -1076,6 +1154,8 @@ public final class GameManager {
                 config.getVoteMode() == PluginConfig.VoteMode.PUBLIC,
                 config.isMeetingDisconnectKills(),
                 config.isCombatLogKills(),
+                config.isMeetingRevealAllowed(),
+                config.isMeetingFreezeEnabled(),
                 config.isNetherEnabled(),
                 config.isEndEnabled()
         );

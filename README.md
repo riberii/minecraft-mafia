@@ -2,22 +2,20 @@
 
 Hardcore survival SMP Mafia plugin for **Paper 26.3** (**Java 25**), supporting **Simple Voice Chat** as an optional soft dependency.
 
-- **[MODERATOR_GUIDE.md](MODERATOR_GUIDE.md)** — Full command reference, auto-scaling table, setup, and moderator notes.
+- **[MODERATOR_GUIDE.md](MODERATOR_GUIDE.md)** — Complete command reference, 25-row auto table, op safety, and setup guide.
 - **[HANDBOOK.md](HANDBOOK.md)** — Player-facing rules matching the in-game `/handbook` book.
-- **[DESIGN.md](DESIGN.md)** — Design specification.
+- **[DESIGN.md](DESIGN.md)** — Design specification (`config-version: 6`).
 
 ---
 
 ## Highlights
 
-- **Modes:** `/mafia start auto` (scales 6–30 players using long-game tiers from an editable config table without overwriting manual settings), `/mafia start` (manual, any count), and `/mafia start test` (short timers).
-- **Roles:** Killer (cooldown shown at start & live on action bar), Detective, Doctor (shields only — dead players shown identically so nothing leaks!), Scientist (vital signs), Innocent, plus optional experimental **Vigilante** (manual only).
-- **Start Info & Protected Role Items:** Every player sees all match settings at start and receives a private role-specific handbook in **hotbar slot 8 (index 7)**. Detective Notebook, Doctor Shield, and Scientist Vital Signs spawn in **hotbar slot 9 (index 8)**. None can be dropped, stored, framed, signed, or dropped on death.
-- **Meetings & Voting:** Flat protected 30-player meeting platform at spawn, safe unique spots, public vote results menu + 10 s floating vote text (`→ Name` / `→ Skip`), lightning execution effect, voice ON during both discussion and voting by default (`/mafia votevoice <on|off>`).
-- **Op Safety & Dimensions:** Alive participants temporarily lose op (crash-safe `suspended-ops.yml`) and cannot run `/mafia`. Nether and End are off by default (`/mafia dimension <nether|end> <on|off>`) and link to the game world's own dimensions when enabled.
-- **World Generation:** `/mafia newgen` creates a fresh random-seed overworld, builds the meeting platform, moves players with cleared inventories & handbook, and deletes previous plugin-created worlds (never touching the default lobby world).
-- **Spectator & Player Commands:** `/vote`, `/shield`, `/vitals`, `/tpalive <player>`, `/handbook`.
-- **100% Configurable In-Game:** Every setting in `config.yml` can be viewed and edited with `/mafia` commands.
+- **3 Impostor Types:** Normal **Killer**, **Mafia Boss** (lodestone compass pointing to nearest other living impostor; spins as `"Broken Compass"` when alone), and **Sneaky Murderer** (full invisibility via `hidePlayer` hiding armor, items, and detective labels; breaks immediately on combat).
+- **Lights Out & Impostor Buff:** Shared single-use **Lights Out** ability blinds all living innocents (milk-proof, cleared at meetings). Impostors deal `1.25x` melee/projectile damage to players by default (`/mafia killerdamage <1.0-2.0>`). **No kill cooldown by default** (`0`).
+- **Innocent Roles:** **Detective** (exact impostor type reveal, blocked during meetings by default), **Doctor** (`BARRIER` Protector item + `/shield`, dead players hidden as decoys), **Scientist** (`CLOCK` Vital Signs + `/vitals`), **Innocent**, and optional experimental **Vigilante** (manual only).
+- **Protected Hotbar Layout:** Slot 7 (index `6`) Boss Compass / Shadow Cloak • Slot 8 (index `7`) private Role Handbook • Slot 9 (index `8`) Detective / Doctor / Scientist / Lights Out item.
+- **25-Row Auto Table & Loader:** `/mafia start auto` picks the exact scenario for `6–30` players (`auto-table.<count>`). `/mafia settings auto <6-30>` copies any row into manual settings for quick tweaking.
+- **Meetings & Safety:** Protected 30-player meeting platform, confinement during meetings (`/mafia meetingfreeze`), public vote results + 10s floating vote labels, lightning execution, op suspension (`suspended-ops.yml`), OP-only `/mafia revealroles`, `/tpalive`, `/mafia newgen`, and `/handbook`.
 
 ---
 

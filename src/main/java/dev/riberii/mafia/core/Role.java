@@ -2,6 +2,8 @@ package dev.riberii.mafia.core;
 
 public enum Role {
     KILLER("Killer", "killer"),
+    MAFIA_BOSS("Mafia Boss", "killer"),
+    SNEAKY_MURDERER("Sneaky Murderer", "killer"),
     DETECTIVE("Detective", "innocent"),
     DOCTOR("Doctor", "innocent"),
     SCIENTIST("Scientist", "innocent"),
@@ -26,10 +28,18 @@ public enum Role {
     }
 
     public boolean isKiller() {
-        return this == KILLER;
+        return this == KILLER || this == MAFIA_BOSS || this == SNEAKY_MURDERER;
     }
 
     public boolean isInnocentTeam() {
-        return this != KILLER;
+        return !isKiller();
+    }
+
+    public boolean isBoss() {
+        return this == MAFIA_BOSS;
+    }
+
+    public boolean isSneaky() {
+        return this == SNEAKY_MURDERER;
     }
 }

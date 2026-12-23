@@ -1,114 +1,141 @@
 # Minecraft Mafia — Moderator Guide (Complete Handbook)
 
-This plugin runs a hardcore survival SMP Mafia game on **Paper 26.3** (**Java 25**).  
-Every single setting in `config.yml` can be viewed, adjusted, and saved in-game via `/mafia ...` commands.
+Hardcore survival SMP Mafia plugin for **Paper 26.3** (**Java 25**).  
+Every setting in `config.yml` can be viewed, edited, and saved in-game via `/mafia ...`.
 
-For the player-facing rules book, see [HANDBOOK.md](HANDBOOK.md) (also distributed in-game via `/handbook`).
+For the player-facing rules book, see [HANDBOOK.md](HANDBOOK.md) (also distributed via `/handbook`).
 
 ---
 
-## 1. Installation
+## 1. Installation & Migration
 
-1. Copy `build/libs/minecraft-mafia-1.0.0.jar` into your server's `plugins/` folder.
-2. *(Recommended)* Install **Simple Voice Chat** on the server and have players install the matching client mod (open UDP port `24454`). The plugin also runs cleanly without it.
-3. Start the server once to generate `plugins/MinecraftMafia/config.yml` (`config-version: 5`). Older configs auto-migrate (`grace-block-mode` → `all`, new roles/flags, and long-game `auto-tiers` updated).
+1. Copy `build/libs/minecraft-mafia-1.0.0.jar` into `plugins/`.
+2. *(Recommended)* Install **Simple Voice Chat** (open UDP port `24454`). Runs cleanly without it.
+3. Start the server once to generate `plugins/MinecraftMafia/config.yml` (`config-version: 6`).
+   - Existing older configs are **automatically backed up** to `config.yml.bak-v<old>-<timestamp>` before migrating (`killer-cooldown` → `0`, `innocent-countdown` → `1m`, old `auto-tiers` replaced with 25-row `auto-table`, and new role/ability/meeting keys added).
 4. Grant moderators `mafia.admin` (op by default).
 
-> **Note on Op Safety:** While a game is active, alive participants automatically have their op suspended (saved to `suspended-ops.yml` so crashes cannot lose it) and are blocked from running `/mafia` even if they have the permission node. Op is restored on death, `/mafia stop`, server shutdown, or next startup after a crash. Spectators keep op and console can always moderate.
+> **Op Safety:** Alive participants lose op temporarily (saved to `suspended-ops.yml` for crash safety) and cannot run `/mafia`. Op is restored on death, `/mafia stop`, shutdown, or next startup. Spectators keep op; console can always moderate.
 
 ---
 
-## 2. Starting a Game
+## 2. Starting Modes & 25-Row Auto Table
 
-- **`/mafia start auto`** — Picks balanced roles, abilities, border, and timers from the online listed player count (`6–8`, `9–12`, `13–17`, `18–23`, `24–30`) **for that game only** without overwriting manual settings. Displays chosen settings to the moderator. Refuses `< 6` or `> 30` players. Vigilante is always `0` in auto; combat tag stays as configured.
-- **`/mafia start`** — Uses your manual settings (any player count >= 1).
+- **`/mafia start auto`** — Picks the exact row for `6–30` online listed players from `auto-table.<count>` for **that game only** (does not overwrite manual settings). Refuses `< 6` or `> 30`. Shows the chosen row before starting.
+- **`/mafia settings auto <6-30>`** — Copies that row (including your edits to `auto-table`) + shared auto values into **manual settings** and saves `config.yml`, without starting a game. Tweak any value afterwards and run `/mafia start`. Refuses outside `6–30` or while a game is running.
+- **`/mafia start`** — Uses manual settings (any player count >= 1 where roles fit).
 - **`/mafia start test`** — Uses short `test-timers` (any player count >= 1).
 
-### Long-Game Auto Mode Table (editable under `auto-tiers` in `config.yml`)
+### Shared Auto Values
+- Killer cooldown: **`0` (No cooldown)**
+- Innocent countdown: **`1` minute** (default for all modes)
+- Vigilante: **`0`**
+- Lights Out: **`15s`** (single team use per game)
+- Sneaky Murderer: **`20s` duration / `180s` cooldown**
+- Impostor damage multiplier: **`1.25x`**
+- Combat tag and toggles stay as currently configured.
 
-| Setting | 6–8 | 9–12 | 13–17 | 18–23 | 24–30 |
-|---|---|---|---|---|---|
-| Killers | 1 | 2 | 3 | 4 | 5 |
-| Detectives | 1 | 1 | 1 | 2 | 2 |
-| Doctors | 1 | 1 | 1 | 1 | 2 |
-| Scientists | 1 | 1 | 1 | 1 | 1 |
-| Reveals per detective | 1 | 2 | 2 | 2 | 2 |
-| Shields per doctor | 2 | 2 | 2 | 2 | 2 |
-| Border start → end | 350 → 80 | 450 → 90 | 550 → 100 | 700 → 110 | 800 → 130 |
-| Border shrink (min) | 80 | 90 | 100 | 100 | 110 |
-| Grace (min) | 10 | 10 | 10 | 10 | 10 |
-| Killer cooldown (min) | 7 | 9 | 10 | 11 | 11 |
-| Innocent countdown (min) | 5 | 5 | 5 | 5 | 5 |
-| Time between meetings (min) | 18 | 18 | 17 | 15 | 14 |
-| Discussion (sec) | 150 | 180 | 210 | 210 | 240 |
-| Vote (sec) | 45 | 45 | 60 | 60 | 60 |
+### Complete Auto Table (`auto-table.<6..30>`)
+
+| Players | Impostors | Normal | Sneaky | Det | Doc | Sci | Reveals | Shields | Border start | Border end | Shrink min | Grace min | Meet every min | Discuss s | Vote s |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 6 | 2 | 1 | 0 | 1 | 1 | 0 | 1 | 1 | 150 | 30 | 20 | 3 | 6 | 60 | 30 |
+| 7 | 2 | 1 | 0 | 1 | 1 | 0 | 1 | 1 | 164 | 32 | 21 | 3 | 6 | 65 | 30 |
+| 8 | 2 | 1 | 0 | 1 | 1 | 1 | 1 | 1 | 178 | 34 | 22 | 3 | 6 | 70 | 30 |
+| 9 | 3 | 1 | 1 | 1 | 1 | 1 | 2 | 1 | 192 | 36 | 23 | 3 | 6 | 75 | 30 |
+| 10 | 3 | 1 | 1 | 1 | 1 | 1 | 2 | 2 | 206 | 38 | 24 | 3 | 6 | 80 | 30 |
+| 11 | 3 | 1 | 1 | 1 | 1 | 1 | 2 | 2 | 220 | 40 | 25 | 3 | 7 | 85 | 30 |
+| 12 | 4 | 2 | 1 | 2 | 1 | 1 | 2 | 2 | 234 | 42 | 26 | 4 | 7 | 90 | 30 |
+| 13 | 4 | 2 | 1 | 2 | 1 | 1 | 2 | 2 | 248 | 44 | 27 | 4 | 7 | 95 | 45 |
+| 14 | 4 | 2 | 1 | 2 | 2 | 1 | 2 | 2 | 262 | 46 | 28 | 4 | 7 | 100 | 45 |
+| 15 | 4 | 2 | 1 | 2 | 2 | 1 | 2 | 2 | 276 | 48 | 29 | 4 | 7 | 105 | 45 |
+| 16 | 5 | 2 | 2 | 2 | 2 | 1 | 2 | 2 | 290 | 50 | 30 | 4 | 7 | 110 | 45 |
+| 17 | 5 | 2 | 2 | 2 | 2 | 1 | 2 | 2 | 304 | 52 | 31 | 4 | 7 | 115 | 45 |
+| 18 | 5 | 2 | 2 | 2 | 2 | 1 | 2 | 2 | 318 | 54 | 32 | 4 | 8 | 120 | 45 |
+| 19 | 6 | 3 | 2 | 2 | 2 | 1 | 2 | 2 | 332 | 56 | 33 | 4 | 8 | 125 | 45 |
+| 20 | 6 | 3 | 2 | 3 | 2 | 1 | 2 | 2 | 346 | 58 | 34 | 4 | 8 | 130 | 45 |
+| 21 | 6 | 3 | 2 | 3 | 2 | 1 | 2 | 2 | 360 | 60 | 35 | 5 | 8 | 135 | 45 |
+| 22 | 6 | 3 | 2 | 3 | 2 | 2 | 2 | 2 | 374 | 62 | 36 | 5 | 8 | 140 | 45 |
+| 23 | 7 | 3 | 3 | 3 | 2 | 2 | 2 | 2 | 388 | 64 | 37 | 5 | 8 | 145 | 45 |
+| 24 | 7 | 3 | 3 | 3 | 3 | 2 | 2 | 2 | 402 | 66 | 38 | 5 | 8 | 150 | 45 |
+| 25 | 7 | 3 | 3 | 3 | 3 | 2 | 2 | 2 | 416 | 68 | 39 | 5 | 9 | 155 | 45 |
+| 26 | 7 | 3 | 3 | 3 | 3 | 2 | 2 | 2 | 430 | 70 | 40 | 5 | 9 | 160 | 45 |
+| 27 | 8 | 4 | 3 | 3 | 3 | 2 | 2 | 2 | 444 | 72 | 41 | 5 | 9 | 165 | 45 |
+| 28 | 8 | 4 | 3 | 3 | 3 | 2 | 2 | 2 | 458 | 74 | 42 | 5 | 9 | 170 | 45 |
+| 29 | 8 | 4 | 3 | 3 | 3 | 2 | 2 | 2 | 472 | 76 | 43 | 5 | 9 | 175 | 45 |
+| 30 | 8 | 4 | 3 | 3 | 3 | 2 | 2 | 2 | 486 | 78 | 44 | 5 | 9 | 180 | 45 |
+
+*(Every row has `boss = 1` included inside `Impostors`.)*
 
 ---
 
 ## 3. Experimental Role: Vigilante *(Manual Only)*
 
-> **Experimental:** Vigilante is **not** included in `/mafia start auto`, the in-game handbook, or `HANDBOOK.md`. Set it manually with `/mafia role vigilante <count>` (default `0`).
+> **Experimental:** Excluded from `/mafia start auto`, the in-game handbook, and `HANDBOOK.md`. Set manually via `/mafia role vigilante <count>` (default `0`).
 
-- Counts as **innocent** for win checks and death announcements.
-- Can kill `vigilante-kills` innocent player(s) (default `1`, adjustable via `/mafia vigilantekills <n>`) **without** triggering the innocent countdown.
-- A doctor shield pop triggered by a lethal hit from a Vigilante **counts as a kill** and consumes 1 free charge.
-- Once free kills are exhausted, killing or shield-popping an innocent starts the normal countdown. Killing a killer never consumes a charge.
+- Counts as **innocent**.
+- Can kill `vigilante-kills` innocent player(s) (default `1`, `/mafia vigilantekills <n>`) without triggering the innocent countdown. Shield pops count as a kill.
 
 ---
 
-## 4. Complete Moderator Command Reference (`/mafia ...`)
+## 4. Complete Moderator Commands (`/mafia ...`)
 
-### Player List & Elimination
+### Player List, Inspection & Elimination
 | Command | Description |
 |---|---|
-| `/mafia add <player>` | Adds a player (online or previously joined) to the list. |
-| `/mafia addall` | Clears the list first, then adds every online player. |
-| `/mafia remove <player>` | Removes a player from the list. |
-| `/mafia clearplayers` | Clears the entire player list. |
-| `/mafia eliminate <player>` | Eliminates a living player (even if offline/never rejoined). |
-| `/mafia list [test]` | Shows all settings and players (`test` shows test-mode timers). |
+| `/mafia add <player>` / `addall` | Add one player, or clear list first and add all online players. |
+| `/mafia remove <player>` / `clearplayers` | Remove one player or clear the entire list. |
+| `/mafia eliminate <player>` | Eliminate a living player (even if offline). |
+| `/mafia revealroles` | **OP-only:** privately lists every participant's exact role and alive/dead status during an active game. |
+| `/mafia list [test]` | Show all settings & players (`test` shows test timers). |
 
 ### Roles & Abilities
 | Command | Description | Default |
 |---|---|---|
-| `/mafia role <killer\|detective\|doctor\|scientist\|vigilante> <count>` | Sets role count. | `5 / 2 / 1 / 1 / 0` |
-| `/mafia reveals <count>` | Detective Notebook reveals per game. | `2` |
-| `/mafia shields <count>` | Independent shields per doctor. | `2` |
-| `/mafia vigilantekills <count>` | Free innocent kills for Vigilante *(experimental)*. | `1` |
+| `/mafia role killer <n>` | Total impostors (includes boss and sneaky slots). | `5` |
+| `/mafia role boss <0\|1>` | Mafia Boss slot inside total impostors. | `1` |
+| `/mafia role sneaky <n>` | Sneaky Murderer slots inside total impostors. | `1` |
+| `/mafia role detective <n>` | Detective count. | `2` |
+| `/mafia role doctor <n>` | Doctor count (uses `BARRIER` Protector item). | `1` |
+| `/mafia role scientist <n>` | Scientist count. | `1` |
+| `/mafia role vigilante <n>` | Vigilante count *(experimental)*. | `0` |
+| `/mafia reveals <n>` | Detective Notebook reveals per game. | `2` |
+| `/mafia shields <n>` | Independent shields per doctor. | `2` |
+| `/mafia vigilantekills <n>` | Free innocent kills for Vigilante *(experimental)*. | `1` |
+| `/mafia sneaky <duration\|cooldown> <s>` | Shadow Cloak invisibility duration / cooldown. | `20s / 180s` |
+| `/mafia lightsout <s>` | Lights Out blindness duration (`0` disables). | `15s` |
+| `/mafia killerdamage <1.0-2.0>` | Impostor damage multiplier (melee + own projectiles vs players). | `1.25` |
 
-### Timers, Combat & Disconnects
+### Timers, Combat, Meetings & Toggles
 | Command | Description | Default |
 |---|---|---|
-| `/mafia grace <pvp\|all>` | Grace blocks player-traceable damage or **all** damage. | `all` |
-| `/mafia grace time <minutes>` | Grace duration (`0` disables). | `10` |
-| `/mafia cooldown <minutes>` | Killer cooldown (`0` disables). | `10` |
-| `/mafia countdown <minutes>` | Innocent-vs-innocent countdown (`0` disables). | `5` |
-| `/mafia combattag <seconds>` | Combat-log tag duration (`0` disables). | `15` |
-| `/mafia combatlog <on\|off>` | Logging out while combat-tagged kills automatically. | `on` |
-| `/mafia meetingdc <on\|off>` | Disconnecting during a meeting kills automatically. | `off` |
-| `/mafia meeting <minutes\|now>` | Meeting interval, or call a meeting immediately. | `60` |
-| `/mafia discussion <seconds>` | Discussion duration (min `5`). | `180` |
-| `/mafia votetime <seconds>` | Voting duration (min `5`). | `45` |
-| `/mafia testtimer <grace\|cooldown\|countdown\|meeting\|discussion\|vote> <sec>` | Edit test-mode timers. | `15/30/30/60/30/20` |
-
-### Meetings, Chat, Voice & Toggles
-| Command | Description | Default |
-|---|---|---|
-| `/mafia votemode <public\|anonymous>` | `public`: results menu + floating vote text for 10 s. `anonymous`: counts only. | `public` |
-| `/mafia votevoice <on\|off>` | Living voice chat stays ON during voting too. | `on` |
-| `/mafia chat <on\|off>` | Living text chat during discussion only. | `on` |
-| `/mafia announce <on\|off>` | Public death/role announcements for all causes. | `off` |
+| `/mafia cooldown <min>` | Killer cooldown (`0` = No cooldown). | `0` |
+| `/mafia countdown <min>` | Innocent-vs-innocent countdown. | `1` |
+| `/mafia combattag <s>` | Combat-log tag duration (`0` disables). | `15` |
+| `/mafia combatlog <on\|off>` | Kill players who disconnect while combat-tagged. | `on` |
+| `/mafia grace <pvp\|all>` / `grace time <min>` | Grace damage mode / duration. | `all / 10m` |
+| `/mafia meeting <min\|now>` | Meeting interval, or call a meeting immediately. | `60m` |
+| `/mafia discussion <s>` / `votetime <s>` | Discussion / voting lengths (min `5s`). | `180s / 45s` |
+| `/mafia votemode <public\|anonymous>` | Public results menu + 10s floating text vs counts only. | `public` |
+| `/mafia votevoice <on\|off>` | Living voice chat during voting. | `on` |
+| `/mafia meetingreveal <on\|off>` | Allow detective reveals during meetings. | `off` |
+| `/mafia meetingfreeze <on\|off>` | Confine living players to the meeting platform. | `on` |
+| `/mafia meetingdc <on\|off>` | Kill players who disconnect during a meeting. | `off` |
 | `/mafia shieldpop <teleport\|stay>` | Meeting countdown shield pop behavior. | `teleport` |
-| `/mafia dimension <nether\|end> <on\|off>` | Toggle Nether/End portals (linked to the current game world's dimensions when enabled). | `off / off` |
+| `/mafia announce <on\|off>` | Public death/role announcements (always `killer`/`innocent`). | `off` |
+| `/mafia chat <on\|off>` | Living text chat during discussion only. | `on` |
+| `/mafia dimension <nether\|end> <on\|off>` | Toggle Nether/End portals (linked to game world dimensions). | `off / off` |
+| `/mafia testtimer <grace\|cooldown\|countdown\|meeting\|discussion\|vote> <s>` | Edit test-mode timers. | `15/0/30/60/30/20` |
 
-### World, Border, Spawn & Sounds
+### World, Border, Spawn, Sounds & Presets
 | Command | Description | Default |
 |---|---|---|
-| `/mafia newgen` | Warns players, creates a new random-seed overworld, builds the meeting platform, moves everyone with cleared inventories & handbook, deletes previous plugin-generated worlds (never touches the default lobby world). Refused during a game. | — |
-| `/mafia border <start> <end> <minutes>` | Sets border shrink (or `/mafia border <start\|end\|minutes> <value>`). | `1000 100 180` |
-| `/mafia circleradius <blocks>` | Meeting teleport circle radius (min `1.0`). | `5.0` |
-| `/mafia setspawn` / `clearspawn` | Save spawn & meeting center, or revert to world default. | World spawn |
+| `/mafia settings auto <6-30>` | Load an auto-table row into manual settings without starting. | — |
+| `/mafia border <start> <end> <min>` | Set border shrink (or `border <start\|end\|minutes> <val>`). | `1000 100 180` |
+| `/mafia circleradius <blocks>` | Meeting teleport circle radius. | `5.0` |
+| `/mafia setspawn` / `clearspawn` | Set custom spawn or reset to world default. | World spawn |
 | `/mafia sound <death\|shieldpop> <sound\|volume\|pitch\|test> [val]` | Configure or preview global sounds. | wither / totem |
+| `/mafia newgen` | Generate a fresh random-seed world, build platform, move players, delete old generated world (never touches lobby). | — |
 | `/mafia reload` | Reload `config.yml` from disk. | — |
 | `/mafia start [auto\|test]` / `skip` / `stop` | Start, advance phase, or stop and restore state. | — |
 
@@ -116,21 +143,20 @@ For the player-facing rules book, see [HANDBOOK.md](HANDBOOK.md) (also distribut
 
 ## 5. Player & Spectator Commands
 
-| Command | Who can use it | Description |
+| Command | Access | Description |
 |---|---|---|
-| `/vote` | Living players during Vote | Opens/reopens vote menu (changeable until time ends; fits 30+ players). |
-| `/shield` | Living **Doctor** only | Assigns/moves shields (also via right-clicking the Shield item in slot 9). Menu lists **every** participant (alive or dead) identically; shielding a dead player shows the same message and does nothing. |
-| `/vitals` | Living **Scientist** only | Alive/dead vital signs screen (also via right-clicking the Clock item in slot 9). |
-| `/tpalive <player>` | Spectators & dead players only | Teleports to an online living player (tab-completed). |
-| `/handbook` | Players while no game is running | Gives the Mafia Handbook written book again. |
+| `/vote` | Living players during Vote | Open/reopen vote menu (changeable until time ends). |
+| `/shield` | Living Doctor only | Shield GUI (also via right-clicking `BARRIER` item in slot 9). Dead players shown identically as decoys. |
+| `/vitals` | Living Scientist only | Alive/dead screen (also via right-clicking `CLOCK` item in slot 9). |
+| `/tpalive <player>` | Spectators & dead players | Teleport to an online living player. |
+| `/handbook` | Outside games | Receive the Mafia Handbook written book. |
 
 ---
 
-## 6. Key Gameplay Details
+## 6. Hotbar Slots & Key Details
 
-- **Role handbook (slot 8 / index 7) & start settings broadcast:** Every player receives a private, role-specific handbook written book in hotbar slot 8 containing their exact role guide (including a killer's exact cooldown) and all settings for the current game. A settings summary is also broadcast in chat at game start (no roles leaked). Like role items, role handbooks cannot be dropped, stored, framed, or dropped on death.
-- **Role items (slot 9 / index 8):** Detective Notebook (`WRITABLE_BOOK`), Doctor Shield (`SHIELD`), and Scientist Vital Signs (`CLOCK`). Cannot be dropped (returns to an empty slot; if full, swaps into a non-hotbar slot and drops that item), cannot be put into containers, item frames, or armor stands, and the Detective Notebook cannot be signed. All role items vanish on death and never drop.
-- **Meeting platform & safe teleports:** A flat, protected circular platform fitting 30 players is built at spawn (protected from breaking, placing, explosions, fire, and liquids). Every plugin teleport uses safe ground + 2 blocks headroom + unique spot checking.
-- **Meeting corpses:** Floating name labels above all corpses are removed when a meeting is called; head blocks stay.
-- **Vote execution:** In public mode, a results menu opens and floating text (`→ Name` / `→ Skip`) displays above each voter for 10 seconds. The voted-out player is then teleported to the center of the circle and struck with a non-damaging lightning effect.
-- **Disconnects:** With `meetingdc off` (default), disconnecting during a meeting does not kill; rejoining moves the player to the circle if a meeting is active, or their pre-meeting spot if it ended. Combat logging still kills by default (`combatlog on`).
+- **Slot 7 (index `6`):** Boss Compass (`COMPASS`) or Sneaky Shadow Cloak (`PHANTOM_MEMBRANE`).
+- **Slot 8 (index `7`):** Private Role Handbook (`WRITTEN_BOOK`).
+- **Slot 9 (index `8`):** Detective Notebook (`WRITABLE_BOOK`), Doctor Protector (`BARRIER`), Scientist Vital Signs (`CLOCK`), or Lights Out (`ECHO_SHARD`).
+- All protected items cannot be dropped, stored in containers, framed, placed on armor stands, or dropped on death. Detective Notebook cannot be signed.
+- Detective reveals show exact impostor type (`KILLER`, `MAFIA BOSS`, `SNEAKY MURDERER`) while target is alive (hidden during Sneaky invisibility). Public death announcements still say only `killer`.

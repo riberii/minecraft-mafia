@@ -2,10 +2,12 @@ package dev.riberii.mafia.game;
 
 import dev.riberii.mafia.core.CombatRules;
 import dev.riberii.mafia.core.GamePhase;
+import dev.riberii.mafia.core.ImpostorRules;
 import dev.riberii.mafia.core.PlayerRecord;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
+import org.bukkit.Material;
 import org.bukkit.entity.AreaEffectCloud;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EvokerFangs;
@@ -23,6 +25,7 @@ import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.FoodLevelChangeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.entity.PotionSplashEvent;
+import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.potion.PotionEffect;
@@ -56,11 +59,16 @@ public final class CombatListener implements Listener {
 
     private final JavaPlugin plugin;
     private final GameManager gameManager;
+    private ImpostorAbilityManager impostorAbilities;
     private final Map<UUID, org.bukkit.Location> pendingRespawnLocations = new HashMap<>();
 
     public CombatListener(JavaPlugin plugin, GameManager gameManager) {
         this.plugin = plugin;
         this.gameManager = gameManager;
+    }
+
+    public void setImpostorAbilities(ImpostorAbilityManager impostorAbilities) {
+        this.impostorAbilities = impostorAbilities;
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -75,7 +83,6 @@ public final class CombatListener implements Listener {
             return;
         }
 
-        // No damage during meetings
         if (phase.isMeeting()) {
             event.setCancelled(true);
             return;
@@ -84,7 +91,7 @@ public final class CombatListener implements Listener {
         Player attacker = resolveAttacker(event);
         boolean isOtherPlayerAttack = attacker != null && !attacker.getUniqueId().equals(victim.getUniqueId());
 
-        // Grace period protection: block all damage if mode=all, otherwise block all player-traceable damage
+        // Grace period protection
         if (phase == GamePhase.GRACE) {
             if (gameManager.getSettings().graceBlockAllDamage() || isOtherPlayerAttack) {
                 event.setCancelled(true);
@@ -95,16 +102,36 @@ public final class CombatListener implements Listener {
         long now = System.currentTimeMillis();
         PlayerRecord attackerRecord = isOtherPlayerAttack ? gameManager.getRecord(attacker.getUniqueId()) : null;
 
-        // Killer on cooldown (or grace) cannot harm ANY player at all — cancel all damage, not just final blow
+        // Killer on cooldown (or grace) cannot harm ANY player at all
         if (isOtherPlayerAttack && CombatRules.isPlayerAttackBlocked(phase, attackerRecord, now)) {
             event.setCancelled(true);
             return;
         }
 
+        // Impostor damage buff (melee & own projectiles only, players only, BEFORE lethal/shield checks)
+        if (isOtherPlayerAttack && attackerRecord != null && attackerRecord.getRole().isKiller()
+                && isDirectOrProjectileHit(event)) {
+            double mult = gameManager.getSettings().killerDamageMultiplier();
+            if (mult > 1.0) {
+                double boosted = ImpostorRules.applyKillerDamageMultiplier(event.getDamage(), attackerRecord.getRole(), mult);
+                event.setDamage(boosted);
+            }
+        }
+
+        // Break Sneaky invisibility IMMEDIATELY when entering combat (attacker or victim, first hit, lethal, projectile, shield pop)
+        if (isOtherPlayerAttack && impostorAbilities != null) {
+            if (attackerRecord != null && impostorAbilities.isCurrentlyInvisible(attacker.getUniqueId())) {
+                impostorAbilities.endSneakyInvis(attacker.getUniqueId(), "Your Shadow Cloak broke because you entered combat!");
+            }
+            if (impostorAbilities.isCurrentlyInvisible(victim.getUniqueId())) {
+                impostorAbilities.endSneakyInvis(victim.getUniqueId(), "Your Shadow Cloak broke because you were attacked!");
+            }
+        }
+
         double finalDamage = event.getFinalDamage();
         boolean wouldBeLethal = victim.getHealth() - finalDamage <= 0.0;
 
-        // Doctor shield intercepts lethal damage (including fall, lava, mobs, PvP, projectiles, TNT)
+        // Doctor shield intercepts lethal damage (after multiplier!)
         if (wouldBeLethal && gameManager.getShields().isShielded(victim.getUniqueId())) {
             event.setCancelled(true);
             gameManager.popShieldAndSave(victim, victimRecord, false);
@@ -121,6 +148,13 @@ public final class CombatListener implements Listener {
             victimRecord.tagInCombat(now, tagMs);
             attackerRecord.tagInCombat(now, tagMs);
         }
+    }
+
+    private boolean isDirectOrProjectileHit(EntityDamageEvent event) {
+        if (!(event instanceof EntityDamageByEntityEvent byEntity)) return false;
+        Entity damager = byEntity.getDamager();
+        if (damager instanceof Player) return true;
+        return damager instanceof Projectile proj && proj.getShooter() instanceof Player;
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -153,6 +187,10 @@ public final class CombatListener implements Listener {
                     if (victimRecord != null && victimRecord.isAlive()) {
                         victimRecord.tagInCombat(now, tagMs);
                         attackerRecord.tagInCombat(now, tagMs);
+                        if (impostorAbilities != null) {
+                            impostorAbilities.endSneakyInvis(attacker.getUniqueId(), "Your Shadow Cloak broke because you entered combat!");
+                            impostorAbilities.endSneakyInvis(victim.getUniqueId(), "Your Shadow Cloak broke because you were attacked!");
+                        }
                     }
                 }
             }
@@ -199,10 +237,27 @@ public final class CombatListener implements Listener {
                     if (victimRecord != null && victimRecord.isAlive()) {
                         victimRecord.tagInCombat(now, tagMs);
                         attackerRecord.tagInCombat(now, tagMs);
+                        if (impostorAbilities != null) {
+                            impostorAbilities.endSneakyInvis(attacker.getUniqueId(), "Your Shadow Cloak broke because you entered combat!");
+                            impostorAbilities.endSneakyInvis(victim.getUniqueId(), "Your Shadow Cloak broke because you were attacked!");
+                        }
                     }
                 }
             }
         }
+    }
+
+    /** Milk must NOT clear Lights Out blindness; re-apply remaining duration 1 tick after drinking. */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onConsumeMilk(PlayerItemConsumeEvent event) {
+        if (event.getItem().getType() != Material.MILK_BUCKET) return;
+        if (impostorAbilities == null || !gameManager.getPhase().isActive()) return;
+        Player player = event.getPlayer();
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (player.isOnline()) {
+                impostorAbilities.reapplyLightsOutAfterMilk(player);
+            }
+        }, 1L);
     }
 
     @EventHandler(priority = EventPriority.HIGH)
@@ -214,17 +269,13 @@ public final class CombatListener implements Listener {
         PlayerRecord victimRecord = gameManager.getRecord(victim.getUniqueId());
         if (victimRecord == null || !victimRecord.isAlive()) return;
 
-        // Never show vanilla death messages
         event.deathMessage(null);
 
-        // Save location for death head & respawn-as-spectator spot
         org.bukkit.Location deathLoc = victim.getLocation().clone();
         pendingRespawnLocations.put(victim.getUniqueId(), deathLoc);
 
-        // Spawn player head with name label; vanilla death handles normal item drops
         gameManager.spawnDeathHead(deathLoc, victimRecord.getName(), victim.getUniqueId());
 
-        // Evaluate attacker penalty if killed by another player (direct, projectile, TNT, etc.)
         Player attacker = resolveDeathAttacker(event);
         if (attacker != null && !attacker.getUniqueId().equals(victim.getUniqueId())) {
             PlayerRecord attackerRecord = gameManager.getRecord(attacker.getUniqueId());
@@ -233,10 +284,8 @@ public final class CombatListener implements Listener {
             }
         }
 
-        // Mark dead immediately, clear shields, play global death sound, check win condition
         gameManager.eliminatePlayer(victimRecord, true, false);
 
-        // Auto-respawn as spectator 1 tick later so player doesn't sit on death screen
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             if (victim.isOnline() && victim.isDead()) {
                 victim.spigot().respawn();
@@ -273,7 +322,6 @@ public final class CombatListener implements Listener {
                 attackerRecord, victimRecord.getRole());
         switch (action) {
             case START_KILLER_COOLDOWN -> {
-                // Silent: killers never get any message after a kill or shield pop
                 long cdMs = gameManager.getSettings().killerCooldownSeconds() * 1000L;
                 attackerRecord.startKillerCooldown(now, cdMs);
             }

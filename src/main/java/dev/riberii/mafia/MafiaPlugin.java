@@ -7,6 +7,7 @@ import dev.riberii.mafia.game.CombatListener;
 import dev.riberii.mafia.game.DimensionGuard;
 import dev.riberii.mafia.game.GameManager;
 import dev.riberii.mafia.game.HandbookManager;
+import dev.riberii.mafia.game.ImpostorAbilityManager;
 import dev.riberii.mafia.game.MeetingPlatformManager;
 import dev.riberii.mafia.game.RevealManager;
 import dev.riberii.mafia.game.SoundHelper;
@@ -49,10 +50,16 @@ public final class MafiaPlugin extends JavaPlugin implements Listener {
         this.gameManager = new GameManager(this, pluginConfig, sounds, platformManager, specialItems);
         this.suspendedOpsManager = new SuspendedOpsManager(this, gameManager);
 
+        platformManager.setConfinementChecks(
+                () -> gameManager.isMeetingFreezeActive(),
+                player -> gameManager.isAliveParticipant(player.getUniqueId())
+        );
+
         PluginManager pm = getServer().getPluginManager();
 
         CombatListener combatListener = new CombatListener(this, gameManager);
-        RevealManager revealManager = new RevealManager(this, gameManager);
+        RevealManager revealManager = new RevealManager(this, gameManager, detectiveBookKey);
+        ImpostorAbilityManager impostorAbilities = new ImpostorAbilityManager(this, gameManager, specialItems, revealManager);
         DoctorShieldMenu shieldMenu = new DoctorShieldMenu(this, gameManager);
         VitalSignsMenu vitalsMenu = new VitalSignsMenu(gameManager);
         CountdownDisplay countdownDisplay = new CountdownDisplay(gameManager);
@@ -64,11 +71,17 @@ public final class MafiaPlugin extends JavaPlugin implements Listener {
         HandbookManager handbookManager = new HandbookManager(this, gameManager);
         WorldGenManager worldGenManager = new WorldGenManager(this, pluginConfig, gameManager, platformManager, handbookManager);
 
+        combatListener.setImpostorAbilities(impostorAbilities);
+        gameManager.setImpostorAbilities(impostorAbilities);
+
         specialItems.setOnDoctorShieldUse(shieldMenu::openFor);
         specialItems.setOnScientistVitalsUse(vitalsMenu::openFor);
+        specialItems.setOnSneakyInvisUse(impostorAbilities::tryActivateSneakyInvis);
+        specialItems.setOnLightsOutUse(impostorAbilities::tryActivateLightsOut);
 
         gameManager.setVoteResultsMenu(voteResultsMenu);
         gameManager.addHook(revealManager);
+        gameManager.addHook(impostorAbilities);
         gameManager.addHook(countdownDisplay);
         gameManager.addHook(voteMenu);
         gameManager.addHook(scoreboardAndTab);

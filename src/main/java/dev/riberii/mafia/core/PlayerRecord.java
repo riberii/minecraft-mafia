@@ -13,6 +13,9 @@ public final class PlayerRecord {
     private long innocentCountdownEndMs = 0L;
     private long pausedCountdownRemainingMs = 0L;
     private long combatTagEndMs = 0L;
+    private long sneakyInvisEndMs = 0L;
+    private long sneakyCooldownEndMs = 0L;
+    private long lightsOutBlindEndMs = 0L;
     private int detectiveRevealsLeft;
     private int vigilanteFreeKillsLeft;
     private boolean pendingDeathAnnouncement = false;
@@ -62,6 +65,9 @@ public final class PlayerRecord {
         this.pausedCountdownRemainingMs = 0L;
         this.killerCooldownEndMs = 0L;
         this.combatTagEndMs = 0L;
+        this.sneakyInvisEndMs = 0L;
+        this.sneakyCooldownEndMs = 0L;
+        this.lightsOutBlindEndMs = 0L;
         this.pendingDeathAnnouncement = announceAtNextMeeting;
     }
 
@@ -155,6 +161,60 @@ public final class PlayerRecord {
 
     public void clearCombatTag() {
         this.combatTagEndMs = 0L;
+    }
+
+    // --- Sneaky Murderer invisibility ---
+
+    public boolean isSneakyInvisible(long nowMs) {
+        return isAlive() && role.isSneaky() && nowMs < sneakyInvisEndMs;
+    }
+
+    public long getRemainingSneakyInvisMs(long nowMs) {
+        return isAlive() ? Math.max(0L, sneakyInvisEndMs - nowMs) : 0L;
+    }
+
+    public void startSneakyInvis(long nowMs, long durationMs) {
+        if (durationMs > 0 && isAlive() && role.isSneaky()) {
+            this.sneakyInvisEndMs = nowMs + durationMs;
+        }
+    }
+
+    public void endSneakyInvis() {
+        this.sneakyInvisEndMs = 0L;
+    }
+
+    public boolean isOnSneakyCooldown(long nowMs) {
+        return isAlive() && role.isSneaky() && nowMs < sneakyCooldownEndMs;
+    }
+
+    public long getRemainingSneakyCooldownMs(long nowMs) {
+        return isAlive() ? Math.max(0L, sneakyCooldownEndMs - nowMs) : 0L;
+    }
+
+    public void startSneakyCooldown(long nowMs, long cooldownMs) {
+        if (cooldownMs > 0 && isAlive() && role.isSneaky()) {
+            this.sneakyCooldownEndMs = nowMs + cooldownMs;
+        }
+    }
+
+    // --- Lights Out blindness ---
+
+    public boolean isLightsOutBlinded(long nowMs) {
+        return isAlive() && !role.isKiller() && nowMs < lightsOutBlindEndMs;
+    }
+
+    public long getRemainingLightsOutMs(long nowMs) {
+        return isAlive() ? Math.max(0L, lightsOutBlindEndMs - nowMs) : 0L;
+    }
+
+    public void applyLightsOutBlindness(long nowMs, long durationMs) {
+        if (durationMs > 0 && isAlive() && !role.isKiller()) {
+            this.lightsOutBlindEndMs = nowMs + durationMs;
+        }
+    }
+
+    public void clearLightsOutBlindness() {
+        this.lightsOutBlindEndMs = 0L;
     }
 
     public int getDetectiveRevealsLeft() {

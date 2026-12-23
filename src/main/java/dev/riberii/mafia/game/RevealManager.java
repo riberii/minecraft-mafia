@@ -1,5 +1,6 @@
 package dev.riberii.mafia.game;
 
+import dev.riberii.mafia.core.GameSettings;
 import dev.riberii.mafia.core.PlayerRecord;
 import dev.riberii.mafia.core.Role;
 import net.kyori.adventure.text.Component;
@@ -27,13 +28,18 @@ import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
  * Handles detective notebook reveals: private TextDisplay above the target's head
  * visible only to the revealing detective while the target remains alive.
+ * - Shows exact impostor type (Killer, Mafia Boss, or Sneaky Murderer).
+ * - Blocked during meetings when {@code meetingRevealAllowed} is false.
+ * - Hidden while the target is invisible (Sneaky Murderer Shadow Cloak) and restored afterward.
  */
 public final class RevealManager implements Listener, GameHooks {
 
@@ -43,11 +49,12 @@ public final class RevealManager implements Listener, GameHooks {
 
     // detectiveUuid -> (targetUuid -> TextDisplay)
     private final Map<UUID, Map<UUID, TextDisplay>> reveals = new HashMap<>();
+    private final Set<UUID> hiddenTargets = new HashSet<>();
 
-    public RevealManager(JavaPlugin plugin, GameManager gameManager) {
+    public RevealManager(JavaPlugin plugin, GameManager gameManager, NamespacedKey bookKey) {
         this.plugin = plugin;
         this.gameManager = gameManager;
-        this.bookKey = new NamespacedKey(plugin, "detective_book");
+        this.bookKey = bookKey;
     }
 
     public NamespacedKey getBookKey() {
@@ -57,15 +64,30 @@ public final class RevealManager implements Listener, GameHooks {
     public boolean isDetectiveBook(ItemStack item) {
         if (item == null || item.getType() != Material.WRITABLE_BOOK) return false;
         if (!item.hasItemMeta()) return false;
-        // Tagging is applied when GameManager gives the book; check PDC if present
         return item.getItemMeta().getPersistentDataContainer().has(bookKey, PersistentDataType.BYTE);
     }
 
-    public void tagDetectiveBook(ItemStack book) {
-        if (book == null || book.getType() != Material.WRITABLE_BOOK) return;
-        if (book.getItemMeta() instanceof BookMeta meta) {
-            meta.getPersistentDataContainer().set(bookKey, PersistentDataType.BYTE, (byte) 1);
-            book.setItemMeta(meta);
+    public void hideLabelsForTarget(UUID targetUuid) {
+        hiddenTargets.add(targetUuid);
+        for (Map.Entry<UUID, Map<UUID, TextDisplay>> detEntry : reveals.entrySet()) {
+            TextDisplay d = detEntry.getValue().get(targetUuid);
+            if (d == null || !d.isValid()) continue;
+            Player detective = Bukkit.getPlayer(detEntry.getKey());
+            if (detective != null && detective.isOnline()) {
+                detective.hideEntity(plugin, d);
+            }
+        }
+    }
+
+    public void showLabelsForTarget(UUID targetUuid) {
+        hiddenTargets.remove(targetUuid);
+        for (Map.Entry<UUID, Map<UUID, TextDisplay>> detEntry : reveals.entrySet()) {
+            TextDisplay d = detEntry.getValue().get(targetUuid);
+            if (d == null || !d.isValid()) continue;
+            Player detective = Bukkit.getPlayer(detEntry.getKey());
+            if (detective != null && detective.isOnline()) {
+                detective.showEntity(plugin, d);
+            }
         }
     }
 
@@ -83,6 +105,13 @@ public final class RevealManager implements Listener, GameHooks {
         if (!isDetectiveBook(held)) return;
 
         if (detective.getUniqueId().equals(target.getUniqueId())) return;
+
+        // Block reveals during meetings when meeting-reveal is off (do not consume reveal)
+        GameSettings settings = gameManager.getSettings();
+        if (gameManager.getPhase().isMeeting() && (settings == null || !settings.meetingRevealAllowed())) {
+            detective.sendMessage(Component.text("Reveals are disabled during meetings.", NamedTextColor.RED));
+            return;
+        }
 
         PlayerRecord targetRecord = gameManager.getRecord(target.getUniqueId());
         if (targetRecord == null || !targetRecord.isAlive()) {
@@ -102,11 +131,9 @@ public final class RevealManager implements Listener, GameHooks {
             return;
         }
 
-        // Create private display above target's head
         TextDisplay display = spawnPrivateRoleDisplay(detective, target, targetRecord.getRole());
         detMap.put(target.getUniqueId(), display);
 
-        // Update remaining reveals lore on the book
         updateBookLore(held, detRecord.getDetectiveRevealsLeft());
 
         detective.sendMessage(Component.text("Revealed ", NamedTextColor.AQUA)
@@ -120,7 +147,6 @@ public final class RevealManager implements Listener, GameHooks {
     public void onTeleport(PlayerTeleportEvent event) {
         if (!gameManager.getPhase().isActive()) return;
         UUID playerUuid = event.getPlayer().getUniqueId();
-        // Detach passengers cleanly before teleport, then re-attach 2 ticks later
         List<Map.Entry<UUID, TextDisplay>> affected = new ArrayList<>();
         for (Map.Entry<UUID, Map<UUID, TextDisplay>> detEntry : reveals.entrySet()) {
             TextDisplay d = detEntry.getValue().get(playerUuid);
@@ -134,6 +160,7 @@ public final class RevealManager implements Listener, GameHooks {
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             Player target = Bukkit.getPlayer(playerUuid);
             if (target == null || !target.isOnline() || !gameManager.isAliveParticipant(playerUuid)) return;
+            boolean isHidden = hiddenTargets.contains(playerUuid);
             for (Map.Entry<UUID, TextDisplay> entry : affected) {
                 TextDisplay d = entry.getValue();
                 if (!d.isValid()) continue;
@@ -141,7 +168,11 @@ public final class RevealManager implements Listener, GameHooks {
                 target.addPassenger(d);
                 Player detective = Bukkit.getPlayer(entry.getKey());
                 if (detective != null && detective.isOnline()) {
-                    detective.showEntity(plugin, d);
+                    if (isHidden) {
+                        detective.hideEntity(plugin, d);
+                    } else {
+                        detective.showEntity(plugin, d);
+                    }
                 }
             }
         }, 2L);
@@ -150,7 +181,7 @@ public final class RevealManager implements Listener, GameHooks {
     @Override
     public void onPlayerEliminated(PlayerRecord record) {
         UUID targetUuid = record.getUuid();
-        // Remove displays targeting the eliminated player (per v2: shown while alive)
+        hiddenTargets.remove(targetUuid);
         for (Map<UUID, TextDisplay> detMap : reveals.values()) {
             TextDisplay d = detMap.remove(targetUuid);
             if (d != null && d.isValid()) {
@@ -162,28 +193,28 @@ public final class RevealManager implements Listener, GameHooks {
     @Override
     public void onPlayerJoined(Player player, boolean isSpectator) {
         UUID uuid = player.getUniqueId();
-        // If this player is a detective, re-show their revealed displays
         Map<UUID, TextDisplay> own = reveals.get(uuid);
         if (own != null) {
             for (Map.Entry<UUID, TextDisplay> e : own.entrySet()) {
                 TextDisplay d = e.getValue();
-                if (d != null && d.isValid()) {
+                if (d != null && d.isValid() && !hiddenTargets.contains(e.getKey())) {
                     player.showEntity(plugin, d);
                 }
             }
         }
-        // If this player is a revealed living target, re-mount displays after login settles
         if (gameManager.isAliveParticipant(uuid)) {
             Bukkit.getScheduler().runTaskLater(plugin, () -> {
                 Player online = Bukkit.getPlayer(uuid);
                 if (online == null || !online.isOnline() || !gameManager.isAliveParticipant(uuid)) return;
+                boolean isHidden = hiddenTargets.contains(uuid);
                 for (Map.Entry<UUID, Map<UUID, TextDisplay>> detEntry : reveals.entrySet()) {
                     TextDisplay d = detEntry.getValue().get(uuid);
                     if (d != null && d.isValid()) {
                         online.addPassenger(d);
                         Player det = Bukkit.getPlayer(detEntry.getKey());
                         if (det != null && det.isOnline()) {
-                            det.showEntity(plugin, d);
+                            if (isHidden) det.hideEntity(plugin, d);
+                            else det.showEntity(plugin, d);
                         }
                     }
                 }
@@ -201,6 +232,7 @@ public final class RevealManager implements Listener, GameHooks {
             }
         }
         reveals.clear();
+        hiddenTargets.clear();
     }
 
     private TextDisplay spawnPrivateRoleDisplay(Player detective, Player target, Role role) {
@@ -219,7 +251,9 @@ public final class RevealManager implements Listener, GameHooks {
             ));
         });
         target.addPassenger(display);
-        detective.showEntity(plugin, display);
+        if (!hiddenTargets.contains(target.getUniqueId())) {
+            detective.showEntity(plugin, display);
+        }
         return display;
     }
 
@@ -238,6 +272,8 @@ public final class RevealManager implements Listener, GameHooks {
     private Component roleComponent(Role role) {
         return switch (role) {
             case KILLER -> Component.text("KILLER", NamedTextColor.RED, TextDecoration.BOLD);
+            case MAFIA_BOSS -> Component.text("MAFIA BOSS", NamedTextColor.DARK_RED, TextDecoration.BOLD);
+            case SNEAKY_MURDERER -> Component.text("SNEAKY MURDERER", NamedTextColor.DARK_PURPLE, TextDecoration.BOLD);
             case DETECTIVE -> Component.text("DETECTIVE", NamedTextColor.AQUA, TextDecoration.BOLD);
             case DOCTOR -> Component.text("DOCTOR", NamedTextColor.GREEN, TextDecoration.BOLD);
             case SCIENTIST -> Component.text("SCIENTIST", NamedTextColor.DARK_AQUA, TextDecoration.BOLD);

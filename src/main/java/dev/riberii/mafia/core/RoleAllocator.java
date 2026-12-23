@@ -24,11 +24,21 @@ public final class RoleAllocator {
 
     public static ValidationResult validate(int playerCount, int killers, int detectives, int doctors,
                                             int minPlayers, int maxPlayers) {
-        return validate(playerCount, killers, detectives, doctors, 0, 0, minPlayers, maxPlayers);
+        return validate(playerCount, killers, Math.min(1, killers), 0, detectives, doctors, 0, 0, minPlayers, maxPlayers);
     }
 
     public static ValidationResult validate(int playerCount, int killers, int detectives, int doctors,
                                             int scientists, int vigilantes,
+                                            int minPlayers, int maxPlayers) {
+        return validate(playerCount, killers, Math.min(1, killers), 0, detectives, doctors, scientists, vigilantes, minPlayers, maxPlayers);
+    }
+
+    /**
+     * Validates role counts including impostor subtypes (boss and sneaky are slots inside {@code killers}).
+     * Boss must be 0 or 1. Boss + sneaky cannot exceed total killers.
+     */
+    public static ValidationResult validate(int playerCount, int killers, int boss, int sneaky,
+                                            int detectives, int doctors, int scientists, int vigilantes,
                                             int minPlayers, int maxPlayers) {
         if (playerCount < minPlayers) {
             return ValidationResult.error("Need at least " + minPlayers + " players to start (currently " + playerCount + ").");
@@ -36,8 +46,15 @@ public final class RoleAllocator {
         if (playerCount > maxPlayers) {
             return ValidationResult.error("Too many players to start (max " + maxPlayers + ", currently " + playerCount + ").");
         }
-        if (killers < 0 || detectives < 0 || doctors < 0 || scientists < 0 || vigilantes < 0) {
+        if (killers < 0 || boss < 0 || sneaky < 0 || detectives < 0 || doctors < 0 || scientists < 0 || vigilantes < 0) {
             return ValidationResult.error("Role counts cannot be negative.");
+        }
+        if (boss > 1) {
+            return ValidationResult.error("Mafia Boss count must be 0 or 1 (currently " + boss + ").");
+        }
+        if (boss + sneaky > killers) {
+            return ValidationResult.error("Mafia Boss (" + boss + ") + Sneaky Murderer (" + sneaky
+                    + ") cannot exceed total killers (" + killers + "). Adjust /mafia role killer|boss|sneaky.");
         }
         int specialTotal = killers + detectives + doctors + scientists + vigilantes;
         if (specialTotal > playerCount) {
@@ -50,17 +67,38 @@ public final class RoleAllocator {
     }
 
     public static Map<UUID, Role> assign(List<UUID> players, int killers, int detectives, int doctors, Random random) {
-        return assign(players, killers, detectives, doctors, 0, 0, random);
+        return assign(players, killers, Math.min(1, killers), 0, detectives, doctors, 0, 0, random);
     }
 
     public static Map<UUID, Role> assign(List<UUID> players, int killers, int detectives, int doctors,
                                          int scientists, int vigilantes, Random random) {
-        ValidationResult check = validate(players.size(), killers, detectives, doctors, scientists, vigilantes, 0, Integer.MAX_VALUE);
+        return assign(players, killers, Math.min(1, killers), 0, detectives, doctors, scientists, vigilantes, random);
+    }
+
+    /**
+     * Assigns roles, placing Mafia Boss first, then Sneaky Murderer, then remaining normal Killers
+     * inside the {@code killers} total.
+     */
+    public static Map<UUID, Role> assign(List<UUID> players, int killers, int boss, int sneaky,
+                                         int detectives, int doctors, int scientists, int vigilantes, Random random) {
+        ValidationResult check = validate(players.size(), killers, boss, sneaky,
+                detectives, doctors, scientists, vigilantes, 0, Integer.MAX_VALUE);
         if (!check.valid()) {
             throw new IllegalArgumentException(check.errorMessage());
         }
         List<Role> pool = new ArrayList<>(players.size());
-        for (int i = 0; i < killers; i++) pool.add(Role.KILLER);
+        int remainingKillers = killers;
+        for (int i = 0; i < boss && remainingKillers > 0; i++) {
+            pool.add(Role.MAFIA_BOSS);
+            remainingKillers--;
+        }
+        for (int i = 0; i < sneaky && remainingKillers > 0; i++) {
+            pool.add(Role.SNEAKY_MURDERER);
+            remainingKillers--;
+        }
+        for (int i = 0; i < remainingKillers; i++) {
+            pool.add(Role.KILLER);
+        }
         for (int i = 0; i < detectives; i++) pool.add(Role.DETECTIVE);
         for (int i = 0; i < doctors; i++) pool.add(Role.DOCTOR);
         for (int i = 0; i < scientists; i++) pool.add(Role.SCIENTIST);

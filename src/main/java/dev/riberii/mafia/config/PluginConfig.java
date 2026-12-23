@@ -8,12 +8,17 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 public final class PluginConfig {
@@ -46,7 +51,7 @@ public final class PluginConfig {
         }
     }
 
-    private static final int CURRENT_CONFIG_VERSION = 5;
+    private static final int CURRENT_CONFIG_VERSION = 6;
 
     private final JavaPlugin plugin;
     private final Map<UUID, String> players = new LinkedHashMap<>();
@@ -58,45 +63,27 @@ public final class PluginConfig {
         migrateIfNeeded();
     }
 
+    private void backupConfigFile(int fromVersion) {
+        File configFile = new File(plugin.getDataFolder(), "config.yml");
+        if (!configFile.exists()) return;
+        File backup = new File(plugin.getDataFolder(), "config.yml.bak-v" + fromVersion + "-" + System.currentTimeMillis());
+        try {
+            Files.copy(configFile.toPath(), backup.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            plugin.getLogger().info("Backed up config.yml to " + backup.getName());
+        } catch (IOException e) {
+            plugin.getLogger().warning("Could not back up config.yml: " + e.getMessage());
+        }
+    }
+
     private void migrateIfNeeded() {
         FileConfiguration cfg = config();
         int version = cfg.getInt("config-version", 1);
         if (version >= CURRENT_CONFIG_VERSION) return;
 
-        boolean changed = false;
-        if (version < 2) {
-            if (cfg.isInt("timers.innocent-countdown-minutes") && cfg.getInt("timers.innocent-countdown-minutes") == 10) {
-                cfg.set("timers.innocent-countdown-minutes", 5);
-                changed = true;
-            } else if (!cfg.contains("timers.innocent-countdown-minutes")) {
-                cfg.set("timers.innocent-countdown-minutes", 5);
-                changed = true;
-            }
-            if (!cfg.contains("announce-deaths")) {
-                cfg.set("announce-deaths", false);
-                changed = true;
-            }
-            if (!cfg.contains("abilities.doctor-shields")) {
-                cfg.set("abilities.doctor-shields", 2);
-                changed = true;
-            }
-        }
-
-        if (version < 3) {
-            if (!cfg.contains("discussion-chat") || !cfg.getBoolean("discussion-chat", true)) {
-                cfg.set("discussion-chat", true);
-                changed = true;
-            }
-            if (!cfg.contains("timers.combat-tag-seconds")) {
-                cfg.set("timers.combat-tag-seconds", 15);
-                changed = true;
-            }
-        }
+        backupConfigFile(version);
 
         if (version < 4) {
-            // Grace blocks ALL damage by default
             cfg.set("grace-block-mode", "all");
-            plugin.getLogger().info("Migrated config.yml: grace-block-mode -> all.");
             if (!cfg.contains("roles.scientist")) cfg.set("roles.scientist", 1);
             if (!cfg.contains("roles.vigilante")) cfg.set("roles.vigilante", 0);
             if (!cfg.contains("abilities.vigilante-kills")) cfg.set("abilities.vigilante-kills", 1);
@@ -108,81 +95,138 @@ public final class PluginConfig {
             if (!cfg.contains("dimensions.end")) cfg.set("dimensions.end", false);
             if (!cfg.contains("generated-world")) cfg.set("generated-world", "");
             if (!cfg.contains("owned-generated-worlds")) cfg.set("owned-generated-worlds", new ArrayList<>());
-            if (!cfg.contains("auto-tiers")) {
-                writeDefaultAutoTiers(cfg);
-            }
-            changed = true;
+            if (!cfg.contains("discussion-chat")) cfg.set("discussion-chat", true);
+            if (!cfg.contains("timers.combat-tag-seconds")) cfg.set("timers.combat-tag-seconds", 15);
+            if (!cfg.contains("announce-deaths")) cfg.set("announce-deaths", false);
+            if (!cfg.contains("abilities.doctor-shields")) cfg.set("abilities.doctor-shields", 2);
         }
 
-        if (version < 5) {
-            // Replace auto-tiers with the long-game auto tier table
+        if (version < 6) {
+            // Migrate cooldown defaults to 0 and innocent countdown default to 1 minute
+            cfg.set("timers.killer-cooldown-minutes", 0);
+            cfg.set("test-timers.killer-cooldown-seconds", 0);
+            cfg.set("timers.innocent-countdown-minutes", 1);
+            if (!cfg.contains("roles.boss")) cfg.set("roles.boss", 1);
+            if (!cfg.contains("roles.sneaky")) cfg.set("roles.sneaky", 1);
+            if (!cfg.contains("abilities.sneaky-duration-seconds")) cfg.set("abilities.sneaky-duration-seconds", 20);
+            if (!cfg.contains("abilities.sneaky-cooldown-seconds")) cfg.set("abilities.sneaky-cooldown-seconds", 180);
+            if (!cfg.contains("abilities.lights-out-seconds")) cfg.set("abilities.lights-out-seconds", 15);
+            if (!cfg.contains("killer-damage-multiplier")) cfg.set("killer-damage-multiplier", 1.25);
+            if (!cfg.contains("meeting-reveal")) cfg.set("meeting-reveal", false);
+            if (!cfg.contains("meeting-freeze")) cfg.set("meeting-freeze", true);
+            // Replace old auto-tiers with 25-row auto-table
             cfg.set("auto-tiers", null);
-            writeDefaultAutoTiers(cfg);
-            plugin.getLogger().info("Migrated config.yml: replaced auto-tiers with long-game auto tiers.");
-            changed = true;
+            writeDefaultAutoTable(cfg);
+            plugin.getLogger().info("Migrated config.yml to v6: cooldown=0, countdown=1m, boss/sneaky/lights-out/damage defaults, replaced auto-tiers with auto-table (6..30).");
         }
 
         cfg.set("config-version", CURRENT_CONFIG_VERSION);
         plugin.saveConfig();
-        if (changed) {
-            plugin.getLogger().info("Updated config.yml to version " + CURRENT_CONFIG_VERSION + ".");
+    }
+
+    private void writeDefaultAutoTable(FileConfiguration cfg) {
+        cfg.set("auto-table", null);
+        for (AutoConfigTable.Row r : AutoConfigTable.DEFAULT_TABLE.values()) {
+            String base = "auto-table." + r.players();
+            cfg.set(base + ".impostors", r.impostors());
+            cfg.set(base + ".boss", r.boss());
+            cfg.set(base + ".sneaky", r.sneaky());
+            cfg.set(base + ".detectives", r.detectives());
+            cfg.set(base + ".doctors", r.doctors());
+            cfg.set(base + ".scientists", r.scientists());
+            cfg.set(base + ".reveals", r.reveals());
+            cfg.set(base + ".shields", r.shields());
+            cfg.set(base + ".border-start", r.borderStart());
+            cfg.set(base + ".border-end", r.borderEnd());
+            cfg.set(base + ".border-shrink-minutes", r.borderShrinkMinutes());
+            cfg.set(base + ".grace-minutes", r.graceMinutes());
+            cfg.set(base + ".meeting-interval-minutes", r.meetingIntervalMinutes());
+            cfg.set(base + ".discussion-seconds", r.discussionSeconds());
+            cfg.set(base + ".vote-seconds", r.voteSeconds());
         }
     }
 
-    private void writeDefaultAutoTiers(FileConfiguration cfg) {
-        int i = 1;
-        for (AutoConfigTable.Tier t : AutoConfigTable.DEFAULT_TIERS) {
-            String base = "auto-tiers.tier" + i++;
-            cfg.set(base + ".min-players", t.minPlayers());
-            cfg.set(base + ".max-players", t.maxPlayers());
-            cfg.set(base + ".killers", t.killers());
-            cfg.set(base + ".detectives", t.detectives());
-            cfg.set(base + ".doctors", t.doctors());
-            cfg.set(base + ".scientists", t.scientists());
-            cfg.set(base + ".reveals", t.detectiveReveals());
-            cfg.set(base + ".shields", t.doctorShields());
-            cfg.set(base + ".border-start", t.borderStart());
-            cfg.set(base + ".border-end", t.borderEnd());
-            cfg.set(base + ".border-shrink-minutes", t.borderShrinkMinutes());
-            cfg.set(base + ".grace-minutes", t.graceMinutes());
-            cfg.set(base + ".killer-cooldown-minutes", t.killerCooldownMinutes());
-            cfg.set(base + ".innocent-countdown-minutes", t.innocentCountdownMinutes());
-            cfg.set(base + ".meeting-interval-minutes", t.meetingIntervalMinutes());
-            cfg.set(base + ".discussion-seconds", t.discussionSeconds());
-            cfg.set(base + ".vote-seconds", t.voteSeconds());
-        }
-    }
-
-    public List<AutoConfigTable.Tier> getAutoTiers() {
-        ConfigurationSection section = config().getConfigurationSection("auto-tiers");
+    public Map<Integer, AutoConfigTable.Row> getAutoTable() {
+        ConfigurationSection section = config().getConfigurationSection("auto-table");
         if (section == null) {
-            return AutoConfigTable.DEFAULT_TIERS;
+            return AutoConfigTable.DEFAULT_TABLE;
         }
-        List<AutoConfigTable.Tier> result = new ArrayList<>();
+        Map<Integer, AutoConfigTable.Row> result = new LinkedHashMap<>();
         for (String key : section.getKeys(false)) {
+            int count;
+            try {
+                count = Integer.parseInt(key);
+            } catch (NumberFormatException ignored) {
+                continue;
+            }
             ConfigurationSection t = section.getConfigurationSection(key);
             if (t == null) continue;
-            result.add(new AutoConfigTable.Tier(
-                    t.getInt("min-players"),
-                    t.getInt("max-players"),
-                    t.getInt("killers"),
-                    t.getInt("detectives"),
-                    t.getInt("doctors"),
-                    t.getInt("scientists"),
-                    t.getInt("reveals"),
-                    t.getInt("shields"),
-                    t.getDouble("border-start"),
-                    t.getDouble("border-end"),
-                    t.getInt("border-shrink-minutes"),
-                    t.getInt("grace-minutes"),
-                    t.getInt("killer-cooldown-minutes"),
-                    t.getInt("innocent-countdown-minutes"),
-                    t.getInt("meeting-interval-minutes"),
-                    t.getInt("discussion-seconds"),
-                    t.getInt("vote-seconds")
+            int impostors = t.getInt("impostors", 1);
+            int boss = t.getInt("boss", Math.min(1, impostors));
+            int sneaky = t.getInt("sneaky", 0);
+            int normal = Math.max(0, impostors - boss - sneaky);
+            result.put(count, new AutoConfigTable.Row(
+                    count,
+                    impostors,
+                    normal,
+                    boss,
+                    sneaky,
+                    t.getInt("detectives", 1),
+                    t.getInt("doctors", 1),
+                    t.getInt("scientists", 0),
+                    t.getInt("reveals", 1),
+                    t.getInt("shields", 2),
+                    t.getDouble("border-start", 250),
+                    t.getDouble("border-end", 50),
+                    t.getInt("border-shrink-minutes", 30),
+                    t.getInt("grace-minutes", 3),
+                    t.getInt("meeting-interval-minutes", 7),
+                    t.getInt("discussion-seconds", 90),
+                    t.getInt("vote-seconds", 45)
             ));
         }
-        return result.isEmpty() ? AutoConfigTable.DEFAULT_TIERS : result;
+        return result.isEmpty() ? AutoConfigTable.DEFAULT_TABLE : result;
+    }
+
+    /**
+     * Copies a row from {@code auto-table} (6..30) into manual settings and saves config.yml.
+     * Leaves combat tag, toggles, dimensions, spawn, sounds, test timers, player list, and auto-table untouched.
+     */
+    public Optional<AutoConfigTable.Row> loadAutoRowIntoManual(int playerCount) {
+        Optional<AutoConfigTable.Row> rowOpt = AutoConfigTable.select(playerCount, getAutoTable());
+        if (rowOpt.isEmpty()) return Optional.empty();
+        AutoConfigTable.Row r = rowOpt.get();
+
+        FileConfiguration cfg = config();
+        cfg.set("roles.killer", r.impostors());
+        cfg.set("roles.boss", r.boss());
+        cfg.set("roles.sneaky", r.sneaky());
+        cfg.set("roles.detective", r.detectives());
+        cfg.set("roles.doctor", r.doctors());
+        cfg.set("roles.scientist", r.scientists());
+        cfg.set("roles.vigilante", AutoConfigTable.SHARED_VIGILANTE);
+
+        cfg.set("abilities.detective-reveals", r.reveals());
+        cfg.set("abilities.doctor-shields", r.shields());
+        cfg.set("abilities.lights-out-seconds", AutoConfigTable.SHARED_LIGHTS_OUT_SECONDS);
+        cfg.set("abilities.sneaky-duration-seconds", AutoConfigTable.SHARED_SNEAKY_DURATION_SECONDS);
+        cfg.set("abilities.sneaky-cooldown-seconds", AutoConfigTable.SHARED_SNEAKY_COOLDOWN_SECONDS);
+
+        cfg.set("border.start", r.borderStart());
+        cfg.set("border.end", r.borderEnd());
+        cfg.set("border.shrink-minutes", r.borderShrinkMinutes());
+
+        cfg.set("timers.grace-minutes", r.graceMinutes());
+        cfg.set("timers.meeting-interval-minutes", r.meetingIntervalMinutes());
+        cfg.set("timers.discussion-seconds", r.discussionSeconds());
+        cfg.set("timers.vote-seconds", r.voteSeconds());
+        cfg.set("timers.killer-cooldown-minutes", AutoConfigTable.SHARED_KILLER_COOLDOWN_MINUTES);
+        cfg.set("timers.innocent-countdown-minutes", AutoConfigTable.SHARED_INNOCENT_COUNTDOWN_MINUTES);
+
+        cfg.set("killer-damage-multiplier", AutoConfigTable.SHARED_KILLER_DAMAGE_MULTIPLIER);
+
+        plugin.saveConfig();
+        return Optional.of(r);
     }
 
     public void reload() {
@@ -260,6 +304,12 @@ public final class PluginConfig {
     public int getKillerCount() { return Math.max(0, config().getInt("roles.killer", 5)); }
     public void setKillerCount(int count) { config().set("roles.killer", Math.max(0, count)); plugin.saveConfig(); }
 
+    public int getBossCount() { return Math.max(0, Math.min(1, config().getInt("roles.boss", 1))); }
+    public void setBossCount(int count) { config().set("roles.boss", Math.max(0, Math.min(1, count))); plugin.saveConfig(); }
+
+    public int getSneakyCount() { return Math.max(0, config().getInt("roles.sneaky", 1)); }
+    public void setSneakyCount(int count) { config().set("roles.sneaky", Math.max(0, count)); plugin.saveConfig(); }
+
     public int getDetectiveCount() { return Math.max(0, config().getInt("roles.detective", 2)); }
     public void setDetectiveCount(int count) { config().set("roles.detective", Math.max(0, count)); plugin.saveConfig(); }
 
@@ -281,15 +331,34 @@ public final class PluginConfig {
     public int getVigilanteKills() { return Math.max(0, config().getInt("abilities.vigilante-kills", 1)); }
     public void setVigilanteKills(int count) { config().set("abilities.vigilante-kills", Math.max(0, count)); plugin.saveConfig(); }
 
+    public int getSneakyDurationSeconds() { return Math.max(1, config().getInt("abilities.sneaky-duration-seconds", 20)); }
+    public void setSneakyDurationSeconds(int seconds) { config().set("abilities.sneaky-duration-seconds", Math.max(1, seconds)); plugin.saveConfig(); }
+
+    public int getSneakyCooldownSeconds() { return Math.max(0, config().getInt("abilities.sneaky-cooldown-seconds", 180)); }
+    public void setSneakyCooldownSeconds(int seconds) { config().set("abilities.sneaky-cooldown-seconds", Math.max(0, seconds)); plugin.saveConfig(); }
+
+    public int getLightsOutSeconds() { return Math.max(0, config().getInt("abilities.lights-out-seconds", 15)); }
+    public void setLightsOutSeconds(int seconds) { config().set("abilities.lights-out-seconds", Math.max(0, seconds)); plugin.saveConfig(); }
+
+    public double getKillerDamageMultiplier() {
+        double v = config().getDouble("killer-damage-multiplier", 1.25);
+        return Math.max(1.0, Math.min(2.0, v));
+    }
+    public void setKillerDamageMultiplier(double multiplier) {
+        double clamped = Math.max(1.0, Math.min(2.0, multiplier));
+        config().set("killer-damage-multiplier", clamped);
+        plugin.saveConfig();
+    }
+
     // --- Timers (normal) ---
 
     public int getGraceMinutes() { return Math.max(0, config().getInt("timers.grace-minutes", 10)); }
     public void setGraceMinutes(int minutes) { config().set("timers.grace-minutes", Math.max(0, minutes)); plugin.saveConfig(); }
 
-    public int getKillerCooldownMinutes() { return Math.max(0, config().getInt("timers.killer-cooldown-minutes", 10)); }
+    public int getKillerCooldownMinutes() { return Math.max(0, config().getInt("timers.killer-cooldown-minutes", 0)); }
     public void setKillerCooldownMinutes(int minutes) { config().set("timers.killer-cooldown-minutes", Math.max(0, minutes)); plugin.saveConfig(); }
 
-    public int getInnocentCountdownMinutes() { return Math.max(0, config().getInt("timers.innocent-countdown-minutes", 5)); }
+    public int getInnocentCountdownMinutes() { return Math.max(0, config().getInt("timers.innocent-countdown-minutes", 1)); }
     public void setInnocentCountdownMinutes(int minutes) { config().set("timers.innocent-countdown-minutes", Math.max(0, minutes)); plugin.saveConfig(); }
 
     public int getCombatTagSeconds() { return Math.max(0, config().getInt("timers.combat-tag-seconds", 15)); }
@@ -309,7 +378,7 @@ public final class PluginConfig {
     public int getTestGraceSeconds() { return Math.max(0, config().getInt("test-timers.grace-seconds", 15)); }
     public void setTestGraceSeconds(int seconds) { config().set("test-timers.grace-seconds", Math.max(0, seconds)); plugin.saveConfig(); }
 
-    public int getTestKillerCooldownSeconds() { return Math.max(0, config().getInt("test-timers.killer-cooldown-seconds", 30)); }
+    public int getTestKillerCooldownSeconds() { return Math.max(0, config().getInt("test-timers.killer-cooldown-seconds", 0)); }
     public void setTestKillerCooldownSeconds(int seconds) { config().set("test-timers.killer-cooldown-seconds", Math.max(0, seconds)); plugin.saveConfig(); }
 
     public int getTestInnocentCountdownSeconds() { return Math.max(0, config().getInt("test-timers.innocent-countdown-seconds", 30)); }
@@ -334,6 +403,12 @@ public final class PluginConfig {
 
     public boolean isMeetingShieldPopTeleport() { return config().getBoolean("meeting-shield-pop-teleport", true); }
     public void setMeetingShieldPopTeleport(boolean teleport) { config().set("meeting-shield-pop-teleport", teleport); plugin.saveConfig(); }
+
+    public boolean isMeetingRevealAllowed() { return config().getBoolean("meeting-reveal", false); }
+    public void setMeetingRevealAllowed(boolean allowed) { config().set("meeting-reveal", allowed); plugin.saveConfig(); }
+
+    public boolean isMeetingFreezeEnabled() { return config().getBoolean("meeting-freeze", true); }
+    public void setMeetingFreezeEnabled(boolean enabled) { config().set("meeting-freeze", enabled); plugin.saveConfig(); }
 
     public boolean isAnnounceDeaths() { return config().getBoolean("announce-deaths", false); }
     public void setAnnounceDeaths(boolean announce) { config().set("announce-deaths", announce); plugin.saveConfig(); }
@@ -405,18 +480,10 @@ public final class PluginConfig {
 
     // --- Generated worlds ---
 
-    public String getGeneratedWorldName() {
-        return config().getString("generated-world", "");
-    }
+    public String getGeneratedWorldName() { return config().getString("generated-world", ""); }
+    public void setGeneratedWorldName(String name) { config().set("generated-world", name == null ? "" : name); plugin.saveConfig(); }
 
-    public void setGeneratedWorldName(String name) {
-        config().set("generated-world", name == null ? "" : name);
-        plugin.saveConfig();
-    }
-
-    public List<String> getOwnedGeneratedWorlds() {
-        return new ArrayList<>(config().getStringList("owned-generated-worlds"));
-    }
+    public List<String> getOwnedGeneratedWorlds() { return new ArrayList<>(config().getStringList("owned-generated-worlds")); }
 
     public void addOwnedGeneratedWorld(String name) {
         if (name == null || name.isBlank()) return;

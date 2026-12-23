@@ -15,6 +15,8 @@ public record GameSettings(
         long borderShrinkSeconds,
         double meetingCircleRadius,
         int killerCount,
+        int bossCount,
+        int sneakyCount,
         int detectiveCount,
         int doctorCount,
         int scientistCount,
@@ -22,6 +24,10 @@ public record GameSettings(
         int detectiveReveals,
         int doctorShields,
         int vigilanteFreeKills,
+        long sneakyDurationSeconds,
+        long sneakyCooldownSeconds,
+        long lightsOutSeconds,
+        double killerDamageMultiplier,
         boolean graceBlockAllDamage,
         boolean meetingShieldPopTeleport,
         boolean announceDeaths,
@@ -30,6 +36,8 @@ public record GameSettings(
         boolean publicVoteMode,
         boolean meetingDisconnectKills,
         boolean combatLogKills,
+        boolean meetingRevealAllowed,
+        boolean meetingFreezeEnabled,
         boolean netherEnabled,
         boolean endEnabled
 ) {

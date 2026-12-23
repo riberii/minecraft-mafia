@@ -30,14 +30,14 @@ public final class HandbookManager implements CommandExecutor, Listener {
     private final NamespacedKey handbookKey;
 
     private static final List<String> PAGES = List.of(
-            "Minecraft Mafia\n\nWelcome to hardcore survival Mafia! Everyone plays normal survival: gather, craft, build, and fight inside a shrinking border.\n\nA few secret killers hide among the group. Uncover them before they take over!",
-            "Roles\n\n- Innocent: No special item. Survive and figure out who the killers are.\n\n- Killer: Works alone and doesn't know other killers. Can eliminate players with a cooldown of around 10 minutes between attacks.",
-            "Special Roles\n\n- Detective: Gets a notebook with a couple of reveals. Right-click a living player with it to see their role privately.\n\n- Doctor: Gets a shield item (/shield) to secretly protect players. Protected players aren't told unless saved.",
-            "Special Roles (cont.)\n\n- Scientist: Gets a vital signs clock (/vitals) showing only who is alive or dead — no roles, causes, or locations.\n\nKeep your role item safe in your last hotbar slot!",
-            "Combat & Death\n\n- There is a short grace period at the start with no damage.\n\n- If an innocent kills another innocent, they get a countdown of a few minutes before dying.\n\n- Logging out mid-fight will kill you automatically.",
-            "Meetings & Voting\n\nEvery so often, everyone living gathers at the spawn circle to discuss and vote.\n\n- Use /vote during voting to choose a player or Skip.\n- The top choice is eliminated by lightning.\n- Ties or Skip winning mean nobody dies.",
-            "Chat, Voice & Spectating\n\n- Nametags and the tab list stay hidden.\n- Proximity voice works outside meetings; everyone can talk during meetings.\n- Spectators can talk together and watch living players using /tpalive <name>.",
-            "Winning\n\n- Town wins when every killer is eliminated.\n\n- Killers win when they equal or outnumber everyone else.\n\nGood luck, and trust carefully!"
+            "Minecraft Mafia\n\nWelcome to hardcore survival Mafia! Everyone plays normal survival: gather, craft, build, and fight inside a shrinking border.\n\nA few secret impostors hide among the group. Uncover them before they take over!",
+            "Impostor Team\n\nImpostors hit a bit harder and usually have no kill cooldown. They share a one-time Lights Out ability that briefly blinds innocents.\n\n- Killer: standard impostor.\n- Mafia Boss: has a compass pointing toward the nearest living impostor.",
+            "Impostor Team (cont.)\n\n- Sneaky Murderer: has a cloak that makes them completely invisible for a short while, then goes on cooldown. Fighting breaks invisibility instantly!\n\nPublic death messages never reveal which type died.",
+            "Innocent Team\n\n- Innocent: no special item. Survive and find the impostors.\n- Detective: gets a notebook with a few reveals. Right-click a living player to see their exact role privately (outside meetings by default).",
+            "Innocent Team (cont.)\n\n- Doctor: gets a Protector item (/shield) to secretly shield players. Protected players aren't told unless saved.\n- Scientist: gets a Vital Signs clock (/vitals) showing only who is alive or dead.",
+            "Combat & Death\n\n- There is a short grace period at the start with no damage.\n- If an innocent kills another innocent, they get a short countdown before dying.\n- Logging out mid-fight will kill you automatically.",
+            "Meetings & Voting\n\nEveryone living gathers on the spawn platform and cannot leave until the meeting ends.\n- Use /vote to choose a player or Skip.\n- Votes are usually public after closing.\n- The top choice is struck by lightning.",
+            "Hotbar & Winning\n\n- Slot 7: Boss Compass or Shadow Cloak.\n- Slot 8: Your private role handbook.\n- Slot 9: Role item or Lights Out.\n\nTown wins when every impostor dies. Impostors win when they equal or outnumber innocents!"
     );
 
     public HandbookManager(JavaPlugin plugin, GameManager gameManager) {
