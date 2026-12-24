@@ -75,7 +75,7 @@ public final class DoctorShieldMenu implements CommandExecutor, Listener, GameHo
             return;
         }
         if (gameManager.getPhase().isMeeting()) {
-            player.sendMessage(Component.text("N/A", NamedTextColor.RED));
+            player.sendMessage(Component.text("Shields are disabled during meetings. Try again afterward.", NamedTextColor.RED));
             return;
         }
         openSelectMenu(player);
@@ -168,7 +168,7 @@ public final class DoctorShieldMenu implements CommandExecutor, Listener, GameHo
         }
         if (gameManager.getPhase().isMeeting()) {
             doctor.closeInventory();
-            doctor.sendMessage(Component.text("N/A", NamedTextColor.RED));
+            doctor.sendMessage(Component.text("Shields are disabled during meetings. Try again afterward.", NamedTextColor.RED));
             return;
         }
 

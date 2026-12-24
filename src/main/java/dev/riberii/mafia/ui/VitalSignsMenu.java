@@ -65,7 +65,7 @@ public final class VitalSignsMenu implements CommandExecutor, Listener, GameHook
             return;
         }
         if (gameManager.getPhase().isMeeting()) {
-            player.sendMessage(Component.text("N/A", NamedTextColor.RED));
+            player.sendMessage(Component.text("Vital signs are disabled during meetings. Try again afterward.", NamedTextColor.RED));
             return;
         }
         open(player);
@@ -134,7 +134,7 @@ public final class VitalSignsMenu implements CommandExecutor, Listener, GameHook
             event.setCancelled(true);
             if (gameManager.getPhase().isMeeting() && event.getWhoClicked() instanceof Player p) {
                 p.closeInventory();
-                p.sendMessage(Component.text("N/A", NamedTextColor.RED));
+                p.sendMessage(Component.text("Vital signs are disabled during meetings. Try again afterward.", NamedTextColor.RED));
             }
         }
     }

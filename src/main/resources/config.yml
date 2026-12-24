@@ -1,12 +1,14 @@
 # Minecraft Mafia configuration
 # config-version tracks one-time default migrations; do not lower it manually.
-config-version: 7
+config-version: 8
 
 roles:
-  # Total impostors (includes Mafia Boss and Sneaky Murderer slots)
+  # Total impostors (includes Mafia Boss, Saboteur, and Sneaky Murderer slots)
   killer: 5
   # Mafia Boss count inside total killers (0 or 1; default 1 whenever killers >= 1)
   boss: 1
+  # Saboteur count inside total killers (0 or 1; owns Lights Out exclusively)
+  saboteur: 1
   # Sneaky Murderer count inside total killers
   sneaky: 1
   detective: 2
@@ -25,8 +27,18 @@ abilities:
   sneaky-cooldown-seconds: 180
   tracker-duration-seconds: 10
   tracker-cooldown-seconds: 90
-  # Blindness duration for Lights Out (single team use per game; 0 disables)
+  # Personal cooldown for Scatter Charge (team cooldown is fixed at 30s)
+  scatter-cooldown-seconds: 300
+  # Blindness duration for Saboteur's Lights Out (single team use per game; 0 disables)
   lights-out-seconds: 15
+
+features:
+  # Periodic supply drops far apart inside the border to break up clusters
+  drops: true
+  # Detectives start with 1 reveal, earn +1 every 6m, and must hold LOS within 10 blocks for 10s
+  investigate: true
+  # Impostor Scatter Charge item (slot 6) to launch nearby non-impostors outward
+  scatter: true
 
 # Damage multiplier for impostors hitting players (melee + own projectiles, 1.0 to 2.0)
 killer-damage-multiplier: 1.25
@@ -88,9 +100,9 @@ dimensions:
   end: false
 
 border:
-  start: 1000
-  end: 100
-  shrink-minutes: 180
+  start: 450
+  end: 78
+  shrink-minutes: 18
 
 meeting-circle-radius: 5.0
 
@@ -105,34 +117,36 @@ sounds:
     pitch: 1.0
 
 # 25 per-player-count scenarios (6..30) used by /mafia start auto and /mafia settings auto <6-30>.
-# Every auto game has 1 Mafia Boss (included in impostors), cooldown 0, innocent countdown 1m,
-# Lights Out 15s, sneaky 20s/180s, tracker 10s/90s, Final Hunt 3m, Showdown 60s, damage 1.25x.
+# Every auto game has 1 Mafia Boss + 1 Saboteur (included in impostors), cooldown 0, innocent countdown 1m,
+# Lights Out 15s (Saboteur only), sneaky 20s/180s, tracker 10s/90s, scatter 300s (team 30s),
+# Final Hunt 3m, Showdown 60s, damage 1.25x.
+# Border formula: start = 300 + 25*(n-6), end = 60 + 3*(n-6), shrink-minutes = 15 + floor((n-6)/2).
 auto-table:
-  '6':  { impostors: 2, boss: 1, sneaky: 0, detectives: 1, doctors: 1, scientists: 0, tracker: 0, vigilante: 0, reveals: 1, shields: 1, border-start: 150, border-end: 30, border-shrink-minutes: 20, grace-minutes: 3, meeting-interval-minutes: 6, discussion-seconds: 60,  vote-seconds: 30 }
-  '7':  { impostors: 2, boss: 1, sneaky: 0, detectives: 1, doctors: 1, scientists: 0, tracker: 0, vigilante: 0, reveals: 1, shields: 1, border-start: 164, border-end: 32, border-shrink-minutes: 21, grace-minutes: 3, meeting-interval-minutes: 6, discussion-seconds: 65,  vote-seconds: 30 }
-  '8':  { impostors: 2, boss: 1, sneaky: 0, detectives: 1, doctors: 1, scientists: 1, tracker: 1, vigilante: 0, reveals: 1, shields: 1, border-start: 178, border-end: 34, border-shrink-minutes: 22, grace-minutes: 3, meeting-interval-minutes: 6, discussion-seconds: 70,  vote-seconds: 30 }
-  '9':  { impostors: 3, boss: 1, sneaky: 1, detectives: 1, doctors: 1, scientists: 1, tracker: 1, vigilante: 1, reveals: 2, shields: 1, border-start: 192, border-end: 36, border-shrink-minutes: 23, grace-minutes: 3, meeting-interval-minutes: 6, discussion-seconds: 75,  vote-seconds: 30 }
-  '10': { impostors: 3, boss: 1, sneaky: 1, detectives: 1, doctors: 1, scientists: 1, tracker: 1, vigilante: 1, reveals: 2, shields: 2, border-start: 206, border-end: 38, border-shrink-minutes: 24, grace-minutes: 3, meeting-interval-minutes: 6, discussion-seconds: 80,  vote-seconds: 30 }
-  '11': { impostors: 3, boss: 1, sneaky: 1, detectives: 1, doctors: 1, scientists: 1, tracker: 1, vigilante: 1, reveals: 2, shields: 2, border-start: 220, border-end: 40, border-shrink-minutes: 25, grace-minutes: 3, meeting-interval-minutes: 7, discussion-seconds: 85,  vote-seconds: 30 }
-  '12': { impostors: 4, boss: 1, sneaky: 1, detectives: 2, doctors: 1, scientists: 1, tracker: 1, vigilante: 1, reveals: 2, shields: 2, border-start: 234, border-end: 42, border-shrink-minutes: 26, grace-minutes: 4, meeting-interval-minutes: 7, discussion-seconds: 90,  vote-seconds: 30 }
-  '13': { impostors: 4, boss: 1, sneaky: 1, detectives: 2, doctors: 1, scientists: 1, tracker: 1, vigilante: 1, reveals: 2, shields: 2, border-start: 248, border-end: 44, border-shrink-minutes: 27, grace-minutes: 4, meeting-interval-minutes: 7, discussion-seconds: 95,  vote-seconds: 45 }
-  '14': { impostors: 4, boss: 1, sneaky: 1, detectives: 2, doctors: 2, scientists: 1, tracker: 1, vigilante: 1, reveals: 2, shields: 2, border-start: 262, border-end: 46, border-shrink-minutes: 28, grace-minutes: 4, meeting-interval-minutes: 7, discussion-seconds: 100, vote-seconds: 45 }
-  '15': { impostors: 4, boss: 1, sneaky: 1, detectives: 2, doctors: 2, scientists: 1, tracker: 1, vigilante: 1, reveals: 2, shields: 2, border-start: 276, border-end: 48, border-shrink-minutes: 29, grace-minutes: 4, meeting-interval-minutes: 7, discussion-seconds: 105, vote-seconds: 45 }
-  '16': { impostors: 5, boss: 1, sneaky: 2, detectives: 2, doctors: 2, scientists: 1, tracker: 1, vigilante: 1, reveals: 2, shields: 2, border-start: 290, border-end: 50, border-shrink-minutes: 30, grace-minutes: 4, meeting-interval-minutes: 7, discussion-seconds: 110, vote-seconds: 45 }
-  '17': { impostors: 5, boss: 1, sneaky: 2, detectives: 2, doctors: 2, scientists: 1, tracker: 1, vigilante: 1, reveals: 2, shields: 2, border-start: 304, border-end: 52, border-shrink-minutes: 31, grace-minutes: 4, meeting-interval-minutes: 7, discussion-seconds: 115, vote-seconds: 45 }
-  '18': { impostors: 5, boss: 1, sneaky: 2, detectives: 2, doctors: 2, scientists: 1, tracker: 2, vigilante: 1, reveals: 2, shields: 2, border-start: 318, border-end: 54, border-shrink-minutes: 32, grace-minutes: 4, meeting-interval-minutes: 8, discussion-seconds: 120, vote-seconds: 45 }
-  '19': { impostors: 6, boss: 1, sneaky: 2, detectives: 2, doctors: 2, scientists: 1, tracker: 2, vigilante: 1, reveals: 2, shields: 2, border-start: 332, border-end: 56, border-shrink-minutes: 33, grace-minutes: 4, meeting-interval-minutes: 8, discussion-seconds: 125, vote-seconds: 45 }
-  '20': { impostors: 6, boss: 1, sneaky: 2, detectives: 3, doctors: 2, scientists: 1, tracker: 2, vigilante: 2, reveals: 2, shields: 2, border-start: 346, border-end: 58, border-shrink-minutes: 34, grace-minutes: 4, meeting-interval-minutes: 8, discussion-seconds: 130, vote-seconds: 45 }
-  '21': { impostors: 6, boss: 1, sneaky: 2, detectives: 3, doctors: 2, scientists: 1, tracker: 2, vigilante: 2, reveals: 2, shields: 2, border-start: 360, border-end: 60, border-shrink-minutes: 35, grace-minutes: 5, meeting-interval-minutes: 8, discussion-seconds: 135, vote-seconds: 45 }
-  '22': { impostors: 6, boss: 1, sneaky: 2, detectives: 3, doctors: 2, scientists: 2, tracker: 2, vigilante: 2, reveals: 2, shields: 2, border-start: 374, border-end: 62, border-shrink-minutes: 36, grace-minutes: 5, meeting-interval-minutes: 8, discussion-seconds: 140, vote-seconds: 45 }
-  '23': { impostors: 7, boss: 1, sneaky: 3, detectives: 3, doctors: 2, scientists: 2, tracker: 2, vigilante: 2, reveals: 2, shields: 2, border-start: 388, border-end: 64, border-shrink-minutes: 37, grace-minutes: 5, meeting-interval-minutes: 8, discussion-seconds: 145, vote-seconds: 45 }
-  '24': { impostors: 7, boss: 1, sneaky: 3, detectives: 3, doctors: 3, scientists: 2, tracker: 2, vigilante: 2, reveals: 2, shields: 2, border-start: 402, border-end: 66, border-shrink-minutes: 38, grace-minutes: 5, meeting-interval-minutes: 8, discussion-seconds: 150, vote-seconds: 45 }
-  '25': { impostors: 7, boss: 1, sneaky: 3, detectives: 3, doctors: 3, scientists: 2, tracker: 2, vigilante: 2, reveals: 2, shields: 2, border-start: 416, border-end: 68, border-shrink-minutes: 39, grace-minutes: 5, meeting-interval-minutes: 9, discussion-seconds: 155, vote-seconds: 45 }
-  '26': { impostors: 7, boss: 1, sneaky: 3, detectives: 3, doctors: 3, scientists: 2, tracker: 2, vigilante: 2, reveals: 2, shields: 2, border-start: 430, border-end: 70, border-shrink-minutes: 40, grace-minutes: 5, meeting-interval-minutes: 9, discussion-seconds: 160, vote-seconds: 45 }
-  '27': { impostors: 8, boss: 1, sneaky: 3, detectives: 3, doctors: 3, scientists: 2, tracker: 2, vigilante: 2, reveals: 2, shields: 2, border-start: 444, border-end: 72, border-shrink-minutes: 41, grace-minutes: 5, meeting-interval-minutes: 9, discussion-seconds: 165, vote-seconds: 45 }
-  '28': { impostors: 8, boss: 1, sneaky: 3, detectives: 3, doctors: 3, scientists: 2, tracker: 2, vigilante: 2, reveals: 2, shields: 2, border-start: 458, border-end: 74, border-shrink-minutes: 42, grace-minutes: 5, meeting-interval-minutes: 9, discussion-seconds: 170, vote-seconds: 45 }
-  '29': { impostors: 8, boss: 1, sneaky: 3, detectives: 3, doctors: 3, scientists: 2, tracker: 2, vigilante: 2, reveals: 2, shields: 2, border-start: 472, border-end: 76, border-shrink-minutes: 43, grace-minutes: 5, meeting-interval-minutes: 9, discussion-seconds: 175, vote-seconds: 45 }
-  '30': { impostors: 8, boss: 1, sneaky: 3, detectives: 3, doctors: 3, scientists: 2, tracker: 2, vigilante: 2, reveals: 2, shields: 2, border-start: 486, border-end: 78, border-shrink-minutes: 44, grace-minutes: 5, meeting-interval-minutes: 9, discussion-seconds: 180, vote-seconds: 45 }
+  '6':  { impostors: 2, boss: 1, saboteur: 1, sneaky: 0, detectives: 1, doctors: 1, scientists: 0, tracker: 0, vigilante: 0, reveals: 1, shields: 1, border-start: 300, border-end: 60,  border-shrink-minutes: 15, grace-minutes: 3, meeting-interval-minutes: 6, discussion-seconds: 60,  vote-seconds: 30 }
+  '7':  { impostors: 2, boss: 1, saboteur: 1, sneaky: 0, detectives: 1, doctors: 1, scientists: 0, tracker: 0, vigilante: 0, reveals: 1, shields: 1, border-start: 325, border-end: 63,  border-shrink-minutes: 15, grace-minutes: 3, meeting-interval-minutes: 6, discussion-seconds: 65,  vote-seconds: 30 }
+  '8':  { impostors: 2, boss: 1, saboteur: 1, sneaky: 0, detectives: 1, doctors: 1, scientists: 1, tracker: 1, vigilante: 0, reveals: 1, shields: 1, border-start: 350, border-end: 66,  border-shrink-minutes: 16, grace-minutes: 3, meeting-interval-minutes: 6, discussion-seconds: 70,  vote-seconds: 30 }
+  '9':  { impostors: 3, boss: 1, saboteur: 1, sneaky: 1, detectives: 1, doctors: 1, scientists: 1, tracker: 1, vigilante: 1, reveals: 2, shields: 1, border-start: 375, border-end: 69,  border-shrink-minutes: 16, grace-minutes: 3, meeting-interval-minutes: 6, discussion-seconds: 75,  vote-seconds: 30 }
+  '10': { impostors: 3, boss: 1, saboteur: 1, sneaky: 1, detectives: 1, doctors: 1, scientists: 1, tracker: 1, vigilante: 1, reveals: 2, shields: 2, border-start: 400, border-end: 72,  border-shrink-minutes: 17, grace-minutes: 3, meeting-interval-minutes: 6, discussion-seconds: 80,  vote-seconds: 30 }
+  '11': { impostors: 3, boss: 1, saboteur: 1, sneaky: 1, detectives: 1, doctors: 1, scientists: 1, tracker: 1, vigilante: 1, reveals: 2, shields: 2, border-start: 425, border-end: 75,  border-shrink-minutes: 17, grace-minutes: 3, meeting-interval-minutes: 7, discussion-seconds: 85,  vote-seconds: 30 }
+  '12': { impostors: 4, boss: 1, saboteur: 1, sneaky: 1, detectives: 2, doctors: 1, scientists: 1, tracker: 1, vigilante: 1, reveals: 2, shields: 2, border-start: 450, border-end: 78,  border-shrink-minutes: 18, grace-minutes: 4, meeting-interval-minutes: 7, discussion-seconds: 90,  vote-seconds: 30 }
+  '13': { impostors: 4, boss: 1, saboteur: 1, sneaky: 1, detectives: 2, doctors: 1, scientists: 1, tracker: 1, vigilante: 1, reveals: 2, shields: 2, border-start: 475, border-end: 81,  border-shrink-minutes: 18, grace-minutes: 4, meeting-interval-minutes: 7, discussion-seconds: 95,  vote-seconds: 45 }
+  '14': { impostors: 4, boss: 1, saboteur: 1, sneaky: 1, detectives: 2, doctors: 2, scientists: 1, tracker: 1, vigilante: 1, reveals: 2, shields: 2, border-start: 500, border-end: 84,  border-shrink-minutes: 19, grace-minutes: 4, meeting-interval-minutes: 7, discussion-seconds: 100, vote-seconds: 45 }
+  '15': { impostors: 4, boss: 1, saboteur: 1, sneaky: 1, detectives: 2, doctors: 2, scientists: 1, tracker: 1, vigilante: 1, reveals: 2, shields: 2, border-start: 525, border-end: 87,  border-shrink-minutes: 19, grace-minutes: 4, meeting-interval-minutes: 7, discussion-seconds: 105, vote-seconds: 45 }
+  '16': { impostors: 5, boss: 1, saboteur: 1, sneaky: 2, detectives: 2, doctors: 2, scientists: 1, tracker: 1, vigilante: 1, reveals: 2, shields: 2, border-start: 550, border-end: 90,  border-shrink-minutes: 20, grace-minutes: 4, meeting-interval-minutes: 7, discussion-seconds: 110, vote-seconds: 45 }
+  '17': { impostors: 5, boss: 1, saboteur: 1, sneaky: 2, detectives: 2, doctors: 2, scientists: 1, tracker: 1, vigilante: 1, reveals: 2, shields: 2, border-start: 575, border-end: 93,  border-shrink-minutes: 20, grace-minutes: 4, meeting-interval-minutes: 7, discussion-seconds: 115, vote-seconds: 45 }
+  '18': { impostors: 5, boss: 1, saboteur: 1, sneaky: 2, detectives: 2, doctors: 2, scientists: 1, tracker: 2, vigilante: 1, reveals: 2, shields: 2, border-start: 600, border-end: 96,  border-shrink-minutes: 21, grace-minutes: 4, meeting-interval-minutes: 8, discussion-seconds: 120, vote-seconds: 45 }
+  '19': { impostors: 6, boss: 1, saboteur: 1, sneaky: 2, detectives: 2, doctors: 2, scientists: 1, tracker: 2, vigilante: 1, reveals: 2, shields: 2, border-start: 625, border-end: 99,  border-shrink-minutes: 21, grace-minutes: 4, meeting-interval-minutes: 8, discussion-seconds: 125, vote-seconds: 45 }
+  '20': { impostors: 6, boss: 1, saboteur: 1, sneaky: 2, detectives: 3, doctors: 2, scientists: 1, tracker: 2, vigilante: 2, reveals: 2, shields: 2, border-start: 650, border-end: 102, border-shrink-minutes: 22, grace-minutes: 4, meeting-interval-minutes: 8, discussion-seconds: 130, vote-seconds: 45 }
+  '21': { impostors: 6, boss: 1, saboteur: 1, sneaky: 2, detectives: 3, doctors: 2, scientists: 1, tracker: 2, vigilante: 2, reveals: 2, shields: 2, border-start: 675, border-end: 105, border-shrink-minutes: 22, grace-minutes: 5, meeting-interval-minutes: 8, discussion-seconds: 135, vote-seconds: 45 }
+  '22': { impostors: 6, boss: 1, saboteur: 1, sneaky: 2, detectives: 3, doctors: 2, scientists: 2, tracker: 2, vigilante: 2, reveals: 2, shields: 2, border-start: 700, border-end: 108, border-shrink-minutes: 23, grace-minutes: 5, meeting-interval-minutes: 8, discussion-seconds: 140, vote-seconds: 45 }
+  '23': { impostors: 7, boss: 1, saboteur: 1, sneaky: 3, detectives: 3, doctors: 2, scientists: 2, tracker: 2, vigilante: 2, reveals: 2, shields: 2, border-start: 725, border-end: 111, border-shrink-minutes: 23, grace-minutes: 5, meeting-interval-minutes: 8, discussion-seconds: 145, vote-seconds: 45 }
+  '24': { impostors: 7, boss: 1, saboteur: 1, sneaky: 3, detectives: 3, doctors: 3, scientists: 2, tracker: 2, vigilante: 2, reveals: 2, shields: 2, border-start: 750, border-end: 114, border-shrink-minutes: 24, grace-minutes: 5, meeting-interval-minutes: 8, discussion-seconds: 150, vote-seconds: 45 }
+  '25': { impostors: 7, boss: 1, saboteur: 1, sneaky: 3, detectives: 3, doctors: 3, scientists: 2, tracker: 2, vigilante: 2, reveals: 2, shields: 2, border-start: 775, border-end: 117, border-shrink-minutes: 24, grace-minutes: 5, meeting-interval-minutes: 9, discussion-seconds: 155, vote-seconds: 45 }
+  '26': { impostors: 7, boss: 1, saboteur: 1, sneaky: 3, detectives: 3, doctors: 3, scientists: 2, tracker: 2, vigilante: 2, reveals: 2, shields: 2, border-start: 800, border-end: 120, border-shrink-minutes: 25, grace-minutes: 5, meeting-interval-minutes: 9, discussion-seconds: 160, vote-seconds: 45 }
+  '27': { impostors: 8, boss: 1, saboteur: 1, sneaky: 3, detectives: 3, doctors: 3, scientists: 2, tracker: 2, vigilante: 2, reveals: 2, shields: 2, border-start: 825, border-end: 123, border-shrink-minutes: 25, grace-minutes: 5, meeting-interval-minutes: 9, discussion-seconds: 165, vote-seconds: 45 }
+  '28': { impostors: 8, boss: 1, saboteur: 1, sneaky: 3, detectives: 3, doctors: 3, scientists: 2, tracker: 2, vigilante: 2, reveals: 2, shields: 2, border-start: 850, border-end: 126, border-shrink-minutes: 26, grace-minutes: 5, meeting-interval-minutes: 9, discussion-seconds: 170, vote-seconds: 45 }
+  '29': { impostors: 8, boss: 1, saboteur: 1, sneaky: 3, detectives: 3, doctors: 3, scientists: 2, tracker: 2, vigilante: 2, reveals: 2, shields: 2, border-start: 875, border-end: 129, border-shrink-minutes: 26, grace-minutes: 5, meeting-interval-minutes: 9, discussion-seconds: 175, vote-seconds: 45 }
+  '30': { impostors: 8, boss: 1, saboteur: 1, sneaky: 3, detectives: 3, doctors: 3, scientists: 2, tracker: 2, vigilante: 2, reveals: 2, shields: 2, border-start: 900, border-end: 132, border-shrink-minutes: 27, grace-minutes: 5, meeting-interval-minutes: 9, discussion-seconds: 180, vote-seconds: 45 }
 
 # Saved spawn / meeting circle center (set with /mafia setspawn)
 spawn: {}

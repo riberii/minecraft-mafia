@@ -70,11 +70,15 @@ public final class ImpostorAbilityManager implements GameHooks {
             return;
         }
         if (gameManager.getPhase().isMeeting()) {
-            player.sendMessage(Component.text("N/A", NamedTextColor.RED));
+            player.sendMessage(Component.text("Shadow Cloak is disabled during meetings. Try again afterward.", NamedTextColor.RED));
+            return;
+        }
+        if (gameManager.getPhase() == GamePhase.GRACE) {
+            player.sendMessage(Component.text("Shadow Cloak is available after the grace period.", NamedTextColor.RED));
             return;
         }
         if (!gameManager.getPhase().isCombatPhase()) {
-            player.sendMessage(Component.text("N/A", NamedTextColor.RED));
+            player.sendMessage(Component.text("Shadow Cloak cannot be used right now.", NamedTextColor.RED));
             return;
         }
         long now = System.currentTimeMillis();
@@ -150,15 +154,22 @@ public final class ImpostorAbilityManager implements GameHooks {
         if (!phase.isActive() || settings == null) return;
 
         PlayerRecord rec = gameManager.getRecord(player.getUniqueId());
-        boolean validUser = rec != null && rec.isAlive() && rec.getRole().isKiller();
-        if (!validUser) return;
+        boolean validUser = rec != null && rec.isAlive() && rec.getRole().isSaboteur();
+        if (!validUser) {
+            player.sendMessage(Component.text("Only the Saboteur can use Lights Out.", NamedTextColor.RED));
+            return;
+        }
 
         if (phase.isMeeting()) {
-            player.sendMessage(Component.text("N/A", NamedTextColor.RED));
+            player.sendMessage(Component.text("Lights Out is disabled during meetings. Try again afterward.", NamedTextColor.RED));
+            return;
+        }
+        if (phase == GamePhase.GRACE) {
+            player.sendMessage(Component.text("Lights Out is available after the grace period.", NamedTextColor.RED));
             return;
         }
         if (!phase.isCombatPhase()) {
-            player.sendMessage(Component.text("N/A", NamedTextColor.RED));
+            player.sendMessage(Component.text("Lights Out cannot be used right now.", NamedTextColor.RED));
             return;
         }
         if (settings.lightsOutSeconds() <= 0) {
@@ -239,7 +250,7 @@ public final class ImpostorAbilityManager implements GameHooks {
         if (rec == null || !rec.isAlive() || !rec.getRole().isBoss()) return;
 
         if (phase.isMeeting()) {
-            boss.sendMessage(Component.text("N/A", NamedTextColor.RED));
+            boss.sendMessage(Component.text("Compass offline until the meeting ends.", NamedTextColor.RED));
             return;
         }
 
@@ -314,7 +325,7 @@ public final class ImpostorAbilityManager implements GameHooks {
         if (meetingMode) {
             specialItems.updateBossCompass(compass, null, bLoc.getWorld(), true);
             if (showActionBar && isHoldingBossCompass(boss) && !rec.isOnKillerCooldown(now)) {
-                boss.sendActionBar(Component.text("N/A", NamedTextColor.GRAY));
+                boss.sendActionBar(Component.text("Compass offline until the meeting ends", NamedTextColor.GRAY));
             }
             return;
         }

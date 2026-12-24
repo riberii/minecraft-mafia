@@ -46,7 +46,7 @@ import java.util.UUID;
  * - Warns the target ("Someone is tracking you!" + sound) without revealing the tracker.
  * - Handles invisible Sneaky Murderer targets ("Signal lost", no cooldown if invisible at click,
  *   no post-vanish chat message if they vanish mid-track).
- * - Blocked during grace period and meetings ("N/A", consumes nothing).
+ * - Blocked during grace period and meetings with a clear explanation (consumes nothing).
  */
 public final class TrackerMenu implements Listener, GameHooks {
 
@@ -86,7 +86,9 @@ public final class TrackerMenu implements Listener, GameHooks {
             return;
         }
         if (!TrackerRules.isPhaseAllowed(phase)) {
-            tracker.sendMessage(Component.text("N/A", NamedTextColor.RED));
+            tracker.sendMessage(Component.text(phase.isMeeting()
+                    ? "Tracking is disabled during meetings. Try again afterward."
+                    : "Tracking is available after the grace period.", NamedTextColor.RED));
             return;
         }
         long now = System.currentTimeMillis();
@@ -152,7 +154,9 @@ public final class TrackerMenu implements Listener, GameHooks {
         }
         if (!TrackerRules.isPhaseAllowed(phase)) {
             tracker.closeInventory();
-            tracker.sendMessage(Component.text("N/A", NamedTextColor.RED));
+            tracker.sendMessage(Component.text(phase.isMeeting()
+                    ? "Tracking is disabled during meetings. Try again afterward."
+                    : "Tracking is available after the grace period.", NamedTextColor.RED));
             return;
         }
 
@@ -195,7 +199,9 @@ public final class TrackerMenu implements Listener, GameHooks {
 
         tracker.closeInventory();
         switch (result) {
-            case BLOCKED_PHASE -> tracker.sendMessage(Component.text("N/A", NamedTextColor.RED));
+            case BLOCKED_PHASE -> tracker.sendMessage(Component.text(phase.isMeeting()
+                    ? "Tracking is disabled during meetings. Try again afterward."
+                    : "Tracking is available after the grace period.", NamedTextColor.RED));
             case ON_COOLDOWN -> {
                 long remSec = (rules.getRemainingCooldownMs(now) + 999L) / 1000L;
                 tracker.sendMessage(Component.text("Tracker is on cooldown (" + GameManager.formatDuration(remSec) + " left).",

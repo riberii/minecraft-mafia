@@ -227,6 +227,12 @@ public final class PlayerRecord {
         return true;
     }
 
+    public boolean grantDetectiveReveal(int maxReveals) {
+        if (detectiveRevealsLeft >= maxReveals) return false;
+        detectiveRevealsLeft++;
+        return true;
+    }
+
     public int getVigilanteFreeKillsLeft() {
         return vigilanteFreeKillsLeft;
     }

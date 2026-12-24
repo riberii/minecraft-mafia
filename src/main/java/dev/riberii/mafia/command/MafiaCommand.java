@@ -33,8 +33,8 @@ public final class MafiaCommand implements TabExecutor {
 
     private static final List<String> SUBCOMMANDS = List.of(
             "add", "addall", "remove", "clearplayers", "list",
-            "role", "reveals", "shields", "vigilantekills",
-            "sneaky", "tracker", "lightsout", "killerdamage",
+            "role", "feature", "reveals", "shields", "vigilantekills",
+            "sneaky", "tracker", "scatter", "lightsout", "killerdamage",
             "cooldown", "countdown", "combattag", "combatlog",
             "meetingdc", "meetingfreeze", "grace",
             "meeting", "discussion", "votetime", "votemode", "votevoice",
@@ -45,7 +45,8 @@ public final class MafiaCommand implements TabExecutor {
             "reload", "start", "skip", "stop"
     );
 
-    private static final List<String> ROLES = List.of("killer", "boss", "sneaky", "detective", "doctor", "scientist", "tracker", "vigilante");
+    private static final List<String> ROLES = List.of("killer", "boss", "saboteur", "sneaky", "detective", "doctor", "scientist", "tracker", "vigilante");
+    private static final List<String> FEATURES = List.of("drops", "investigate", "scatter");
     private static final List<String> TEST_TIMERS = List.of("grace", "cooldown", "countdown", "meeting", "discussion", "vote", "finalhunt", "showdown");
     private static final List<String> SOUND_TARGETS = List.of("death", "shieldpop");
     private static final List<String> SOUND_FIELDS = List.of("sound", "volume", "pitch", "test");
@@ -89,11 +90,13 @@ public final class MafiaCommand implements TabExecutor {
             case "clearplayers" -> handleClearPlayers(sender);
             case "list" -> handleList(sender, args);
             case "role" -> handleRole(sender, args);
+            case "feature" -> handleFeature(sender, args);
             case "reveals" -> handleReveals(sender, args);
             case "shields" -> handleShields(sender, args);
             case "vigilantekills" -> handleVigilanteKills(sender, args);
             case "sneaky" -> handleSneaky(sender, args);
             case "tracker" -> handleTracker(sender, args);
+            case "scatter" -> handleScatter(sender, args);
             case "lightsout" -> handleLightsOut(sender, args);
             case "killerdamage" -> handleKillerDamage(sender, args);
             case "cooldown" -> handleCooldown(sender, args);
@@ -182,14 +185,15 @@ public final class MafiaCommand implements TabExecutor {
         AutoConfigTable.Row r = loadedOpt.get();
         sender.sendMessage(Component.text("=== Loaded Auto Row (" + count + ") into Manual Settings ===", NamedTextColor.GOLD));
         sender.sendMessage(Component.text("Impostors: " + r.impostors()
-                + " (Normal=" + r.normalKillers() + ", Boss=" + r.boss() + ", Sneaky=" + r.sneaky() + ")"
+                + " (Normal=" + r.normalKillers() + ", Boss=" + r.boss() + ", Sab=" + r.saboteur() + ", Sneaky=" + r.sneaky() + ")"
                 + " | Det=" + r.detectives() + ", Doc=" + r.doctors() + ", Sci=" + r.scientists()
                 + ", Trk=" + r.trackers() + ", Vig=" + r.vigilantes(), NamedTextColor.AQUA));
         sender.sendMessage(Component.text("Abilities: reveals=" + r.reveals()
                 + ", shields=" + r.shields()
-                + ", lightsout=" + AutoConfigTable.SHARED_LIGHTS_OUT_SECONDS + "s"
+                + ", lightsout=" + AutoConfigTable.SHARED_LIGHTS_OUT_SECONDS + "s (Saboteur)"
                 + ", sneaky=" + AutoConfigTable.SHARED_SNEAKY_DURATION_SECONDS + "s/" + AutoConfigTable.SHARED_SNEAKY_COOLDOWN_SECONDS + "s"
                 + ", tracker=" + AutoConfigTable.SHARED_TRACKER_DURATION_SECONDS + "s/" + AutoConfigTable.SHARED_TRACKER_COOLDOWN_SECONDS + "s"
+                + ", scatter=" + AutoConfigTable.SHARED_SCATTER_COOLDOWN_SECONDS + "s/30s"
                 + ", dmg=" + AutoConfigTable.SHARED_KILLER_DAMAGE_MULTIPLIER + "x", NamedTextColor.GRAY));
         sender.sendMessage(Component.text("Border: " + (int) r.borderStart() + " -> " + (int) r.borderEnd()
                 + " over " + r.borderShrinkMinutes() + "m"
@@ -276,13 +280,14 @@ public final class MafiaCommand implements TabExecutor {
         Map<UUID, String> players = config.getPlayers();
         int totalKillers = config.getKillerCount();
         int boss = config.getBossCount();
+        int saboteur = config.getSaboteurCount();
         int sneaky = config.getSneakyCount();
-        int normal = Math.max(0, totalKillers - boss - sneaky);
+        int normal = Math.max(0, totalKillers - boss - saboteur - sneaky);
         sender.sendMessage(Component.text("=== Mafia Settings & Players ===", NamedTextColor.GOLD));
         sender.sendMessage(Component.text("Players (" + players.size() + "): "
                 + (players.isEmpty() ? "(none)" : String.join(", ", players.values())), NamedTextColor.WHITE));
         sender.sendMessage(Component.text("Impostors: " + totalKillers
-                + " (Normal=" + normal + ", Boss=" + boss + ", Sneaky=" + sneaky + ")"
+                + " (Normal=" + normal + ", Boss=" + boss + ", Sab=" + saboteur + ", Sneaky=" + sneaky + ")"
                 + " | Det=" + config.getDetectiveCount()
                 + ", Doc=" + config.getDoctorCount()
                 + ", Sci=" + config.getScientistCount()
@@ -293,8 +298,12 @@ public final class MafiaCommand implements TabExecutor {
                 + ", vigilantekills=" + config.getVigilanteKills()
                 + ", sneaky=" + config.getSneakyDurationSeconds() + "s/" + config.getSneakyCooldownSeconds() + "s"
                 + ", tracker=" + config.getTrackerDurationSeconds() + "s/" + config.getTrackerCooldownSeconds() + "s"
-                + ", lightsout=" + config.getLightsOutSeconds() + "s"
+                + ", scatter=" + config.getScatterCooldownSeconds() + "s/30s"
+                + ", lightsout=" + config.getLightsOutSeconds() + "s (Saboteur)"
                 + ", killerdmg=" + String.format(Locale.ROOT, "%.2fx", config.getKillerDamageMultiplier()), NamedTextColor.GRAY));
+        sender.sendMessage(Component.text("Features: drops=" + onOff(config.isDropsEnabled())
+                + " | investigate=" + onOff(config.isInvestigateEnabled())
+                + " | scatter=" + onOff(config.isScatterEnabled()), NamedTextColor.GRAY));
         sender.sendMessage(Component.text("Grace: " + config.getGraceMinutes() + "m (" + config.getGraceBlockMode().name().toLowerCase(Locale.ROOT) + ")"
                 + " | Cooldown: " + (config.getKillerCooldownMinutes() <= 0 ? "No cooldown" : config.getKillerCooldownMinutes() + "m")
                 + " | Countdown: " + config.getInnocentCountdownMinutes() + "m"
@@ -334,7 +343,7 @@ public final class MafiaCommand implements TabExecutor {
 
     private void handleRole(CommandSender sender, String[] args) {
         if (args.length < 3) {
-            sender.sendMessage(Component.text("Usage: /mafia role <killer|boss|sneaky|detective|doctor|scientist|tracker|vigilante> <count>", NamedTextColor.RED));
+            sender.sendMessage(Component.text("Usage: /mafia role <killer|boss|saboteur|sneaky|detective|doctor|scientist|tracker|vigilante> <count>", NamedTextColor.RED));
             return;
         }
         String role = args[1].toLowerCase(Locale.ROOT);
@@ -352,6 +361,13 @@ public final class MafiaCommand implements TabExecutor {
                 }
                 config.setBossCount(count);
             }
+            case "saboteur" -> {
+                if (count > 1) {
+                    sender.sendMessage(Component.text("Saboteur count must be 0 or 1.", NamedTextColor.RED));
+                    return;
+                }
+                config.setSaboteurCount(count);
+            }
             case "sneaky" -> config.setSneakyCount(count);
             case "detective" -> config.setDetectiveCount(count);
             case "doctor" -> config.setDoctorCount(count);
@@ -359,11 +375,50 @@ public final class MafiaCommand implements TabExecutor {
             case "tracker" -> config.setTrackerCount(count);
             case "vigilante" -> config.setVigilanteCount(count);
             default -> {
-                sender.sendMessage(Component.text("Unknown role. Use killer, boss, sneaky, detective, doctor, scientist, tracker, or vigilante.", NamedTextColor.RED));
+                sender.sendMessage(Component.text("Unknown role. Use killer, boss, saboteur, sneaky, detective, doctor, scientist, tracker, or vigilante.", NamedTextColor.RED));
                 return;
             }
         }
         sender.sendMessage(Component.text("Set " + role + " count to " + count + ".", NamedTextColor.GREEN));
+    }
+
+    private void handleFeature(CommandSender sender, String[] args) {
+        if (args.length < 3) {
+            sender.sendMessage(Component.text("Usage: /mafia feature <drops|investigate|scatter> <on|off>", NamedTextColor.RED));
+            return;
+        }
+        String feat = args[1].toLowerCase(Locale.ROOT);
+        boolean enabled;
+        if (args[2].equalsIgnoreCase("on")) enabled = true;
+        else if (args[2].equalsIgnoreCase("off")) enabled = false;
+        else {
+            sender.sendMessage(Component.text("Use 'on' or 'off'.", NamedTextColor.RED));
+            return;
+        }
+        switch (feat) {
+            case "drops" -> config.setDropsEnabled(enabled);
+            case "investigate" -> config.setInvestigateEnabled(enabled);
+            case "scatter" -> config.setScatterEnabled(enabled);
+            default -> {
+                sender.sendMessage(Component.text("Unknown feature. Use drops, investigate, or scatter.", NamedTextColor.RED));
+                return;
+            }
+        }
+        sender.sendMessage(Component.text("Feature '" + feat + "' turned " + (enabled ? "ON" : "OFF") + ".", NamedTextColor.GREEN));
+    }
+
+    private void handleScatter(CommandSender sender, String[] args) {
+        if (args.length < 2) {
+            sender.sendMessage(Component.text("Usage: /mafia scatter <cooldown seconds>", NamedTextColor.RED));
+            return;
+        }
+        Integer seconds = parseNonNegativeInt(args[1]);
+        if (seconds == null) {
+            sender.sendMessage(Component.text("Seconds must be a non-negative integer.", NamedTextColor.RED));
+            return;
+        }
+        config.setScatterCooldownSeconds(seconds);
+        sender.sendMessage(Component.text("Set Scatter Charge personal cooldown to " + seconds + "s (team cooldown remains 30s).", NamedTextColor.GREEN));
     }
 
     private void handleSneaky(CommandSender sender, String[] args) {
@@ -973,7 +1028,9 @@ public final class MafiaCommand implements TabExecutor {
                 case "list" -> filterPrefix(List.of("test"), args[1]);
                 case "start" -> filterPrefix(List.of("test", "auto"), args[1]);
                 case "role" -> filterPrefix(ROLES, args[1]);
+                case "feature" -> filterPrefix(FEATURES, args[1]);
                 case "sneaky", "tracker" -> filterPrefix(List.of("duration", "cooldown"), args[1]);
+                case "scatter" -> filterPrefix(List.of("60", "120", "180", "300"), args[1]);
                 case "settings" -> filterPrefix(List.of("auto"), args[1]);
                 case "grace" -> filterPrefix(List.of("pvp", "all", "time"), args[1]);
                 case "shieldpop" -> filterPrefix(List.of("teleport", "stay"), args[1]);
@@ -992,9 +1049,9 @@ public final class MafiaCommand implements TabExecutor {
         if (args.length == 3) {
             return switch (sub) {
                 case "sound" -> filterPrefix(SOUND_FIELDS, args[2]);
-                case "dimension" -> filterPrefix(List.of("on", "off"), args[2]);
+                case "dimension", "feature" -> filterPrefix(List.of("on", "off"), args[2]);
                 case "settings" -> args[1].equalsIgnoreCase("auto") ? filterPrefix(AUTO_COUNTS, args[2]) : List.of();
-                case "role" -> args[1].equalsIgnoreCase("boss") ? filterPrefix(List.of("0", "1"), args[2]) : List.of();
+                case "role" -> (args[1].equalsIgnoreCase("boss") || args[1].equalsIgnoreCase("saboteur")) ? filterPrefix(List.of("0", "1"), args[2]) : List.of();
                 case "grace" -> args[1].equalsIgnoreCase("time") ? List.of("0", "3", "4", "5", "10") : List.of();
                 case "sneaky" -> args[1].equalsIgnoreCase("duration") ? List.of("15", "20", "30") : List.of("60", "120", "180");
                 case "tracker" -> args[1].equalsIgnoreCase("duration") ? List.of("5", "10", "15", "20") : List.of("30", "60", "90", "120");

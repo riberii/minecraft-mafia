@@ -207,8 +207,8 @@ public final class ImpostorRules {
          * Attempts to consume the team's single Lights Out use.
          * Returns true only on the first valid call in a game (during SURVIVAL/FINAL_HUNT/FINAL_SHOWDOWN, never grace or meetings).
          */
-        public boolean tryConsume(GamePhase phase, int durationSeconds, boolean attackerIsLivingImpostor) {
-            if (used || durationSeconds <= 0 || !attackerIsLivingImpostor || phase == null || !phase.isCombatPhase()) {
+        public boolean tryConsume(GamePhase phase, int durationSeconds, boolean attackerIsLivingSaboteur) {
+            if (used || durationSeconds <= 0 || !attackerIsLivingSaboteur || phase == null || !phase.isCombatPhase()) {
                 return false;
             }
             used = true;

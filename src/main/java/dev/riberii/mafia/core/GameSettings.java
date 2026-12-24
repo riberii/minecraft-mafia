@@ -18,6 +18,7 @@ public record GameSettings(
         double meetingCircleRadius,
         int killerCount,
         int bossCount,
+        int saboteurCount,
         int sneakyCount,
         int detectiveCount,
         int doctorCount,
@@ -31,6 +32,7 @@ public record GameSettings(
         long sneakyCooldownSeconds,
         long trackerDurationSeconds,
         long trackerCooldownSeconds,
+        long scatterCooldownSeconds,
         long lightsOutSeconds,
         double killerDamageMultiplier,
         boolean graceBlockAllDamage,
@@ -43,7 +45,10 @@ public record GameSettings(
         boolean combatLogKills,
         boolean meetingFreezeEnabled,
         boolean netherEnabled,
-        boolean endEnabled
+        boolean endEnabled,
+        boolean supplyDropsEnabled,
+        boolean investigationEnabled,
+        boolean scatterChargeEnabled
 ) {
     public int minPlayers() {
         return autoMode ? AutoConfigTable.MIN_AUTO_PLAYERS : 1;

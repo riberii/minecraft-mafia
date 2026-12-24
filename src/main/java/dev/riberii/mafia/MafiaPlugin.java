@@ -10,8 +10,10 @@ import dev.riberii.mafia.game.HandbookManager;
 import dev.riberii.mafia.game.ImpostorAbilityManager;
 import dev.riberii.mafia.game.MeetingPlatformManager;
 import dev.riberii.mafia.game.RevealManager;
+import dev.riberii.mafia.game.ScatterChargeManager;
 import dev.riberii.mafia.game.SoundHelper;
 import dev.riberii.mafia.game.SpecialItemManager;
+import dev.riberii.mafia.game.SupplyDropManager;
 import dev.riberii.mafia.game.SuspendedOpsManager;
 import dev.riberii.mafia.game.WorldGenManager;
 import dev.riberii.mafia.ui.ChatGuard;
@@ -39,6 +41,8 @@ public final class MafiaPlugin extends JavaPlugin implements Listener {
     private GameManager gameManager;
     private SuspendedOpsManager suspendedOpsManager;
     private ImpostorAbilityManager impostorAbilities;
+    private RevealManager revealManager;
+    private SupplyDropManager supplyDropManager;
     private TrackerMenu trackerMenu;
     private VoiceBridge voiceBridge = VoiceBridge.noop();
 
@@ -61,8 +65,10 @@ public final class MafiaPlugin extends JavaPlugin implements Listener {
         PluginManager pm = getServer().getPluginManager();
 
         CombatListener combatListener = new CombatListener(this, gameManager);
-        RevealManager revealManager = new RevealManager(this, gameManager, detectiveBookKey);
+        this.revealManager = new RevealManager(this, gameManager, detectiveBookKey);
         this.impostorAbilities = new ImpostorAbilityManager(this, gameManager, specialItems, revealManager);
+        this.supplyDropManager = new SupplyDropManager(this, gameManager);
+        ScatterChargeManager scatterChargeManager = new ScatterChargeManager(this, gameManager, platformManager);
         DoctorShieldMenu shieldMenu = new DoctorShieldMenu(this, gameManager);
         VitalSignsMenu vitalsMenu = new VitalSignsMenu(gameManager);
         this.trackerMenu = new TrackerMenu(this, gameManager);
@@ -87,10 +93,13 @@ public final class MafiaPlugin extends JavaPlugin implements Listener {
         specialItems.setOnBossCompassUse(impostorAbilities::tryCycleBossCompass);
         specialItems.setOnSneakyInvisUse(impostorAbilities::tryActivateSneakyInvis);
         specialItems.setOnLightsOutUse(impostorAbilities::tryActivateLightsOut);
+        specialItems.setOnScatterChargeUse(scatterChargeManager::tryThrow);
 
         gameManager.setVoteResultsMenu(voteResultsMenu);
         gameManager.addHook(revealManager);
         gameManager.addHook(impostorAbilities);
+        gameManager.addHook(supplyDropManager);
+        gameManager.addHook(scatterChargeManager);
         gameManager.addHook(shieldMenu);
         gameManager.addHook(vitalsMenu);
         gameManager.addHook(trackerMenu);
@@ -102,6 +111,7 @@ public final class MafiaPlugin extends JavaPlugin implements Listener {
         pm.registerEvents(this, this);
         pm.registerEvents(combatListener, this);
         pm.registerEvents(revealManager, this);
+        pm.registerEvents(scatterChargeManager, this);
         pm.registerEvents(shieldMenu, this);
         pm.registerEvents(vitalsMenu, this);
         pm.registerEvents(trackerMenu, this);
@@ -154,6 +164,12 @@ public final class MafiaPlugin extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        if (supplyDropManager != null) {
+            supplyDropManager.shutdown();
+        }
+        if (revealManager != null) {
+            revealManager.shutdown();
+        }
         if (trackerMenu != null) {
             trackerMenu.shutdown();
         }

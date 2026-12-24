@@ -51,7 +51,7 @@ public final class PluginConfig {
         }
     }
 
-    private static final int CURRENT_CONFIG_VERSION = 7;
+    private static final int CURRENT_CONFIG_VERSION = 8;
 
     private final JavaPlugin plugin;
     private final Map<UUID, String> players = new LinkedHashMap<>();
@@ -154,6 +154,41 @@ public final class PluginConfig {
             plugin.getLogger().info("Migrated config.yml to v7: added Tracker role, Final Hunt/Showdown timers, auto-table tracker & vigilante entries, removed meeting-reveal.");
         }
 
+        if (version < 8) {
+            if (!cfg.contains("roles.saboteur")) cfg.set("roles.saboteur", 1);
+            if (!cfg.contains("abilities.scatter-cooldown-seconds")) cfg.set("abilities.scatter-cooldown-seconds", 300);
+            if (!cfg.contains("features.drops")) cfg.set("features.drops", true);
+            if (!cfg.contains("features.investigate")) cfg.set("features.investigate", true);
+            if (!cfg.contains("features.scatter")) cfg.set("features.scatter", true);
+
+            // Manual border defaults updated to the 12-player formula (450 -> 78 in 18m)
+            cfg.set("border.start", 450);
+            cfg.set("border.end", 78);
+            cfg.set("border.shrink-minutes", 18);
+
+            // Update auto-table border formula & add saboteur: 1 while preserving unrelated user edits
+            ConfigurationSection autoSection = cfg.getConfigurationSection("auto-table");
+            if (autoSection == null) {
+                writeDefaultAutoTable(cfg);
+            } else {
+                for (int count = AutoConfigTable.MIN_AUTO_PLAYERS; count <= AutoConfigTable.MAX_AUTO_PLAYERS; count++) {
+                    String base = "auto-table." + count;
+                    if (!cfg.isConfigurationSection(base)) {
+                        AutoConfigTable.Row r = AutoConfigTable.DEFAULT_TABLE.get(count);
+                        if (r != null) writeAutoRow(cfg, base, r);
+                    } else {
+                        if (!cfg.contains(base + ".saboteur")) {
+                            cfg.set(base + ".saboteur", 1);
+                        }
+                        cfg.set(base + ".border-start", AutoConfigTable.borderStartFor(count));
+                        cfg.set(base + ".border-end", AutoConfigTable.borderEndFor(count));
+                        cfg.set(base + ".border-shrink-minutes", AutoConfigTable.borderShrinkMinutesFor(count));
+                    }
+                }
+            }
+            plugin.getLogger().info("Migrated config.yml to v8: added Saboteur role, Scatter Charge, feature flags, and updated border formula.");
+        }
+
         cfg.set("config-version", CURRENT_CONFIG_VERSION);
         plugin.saveConfig();
     }
@@ -168,6 +203,7 @@ public final class PluginConfig {
     private void writeAutoRow(FileConfiguration cfg, String base, AutoConfigTable.Row r) {
         cfg.set(base + ".impostors", r.impostors());
         cfg.set(base + ".boss", r.boss());
+        cfg.set(base + ".saboteur", r.saboteur());
         cfg.set(base + ".sneaky", r.sneaky());
         cfg.set(base + ".detectives", r.detectives());
         cfg.set(base + ".doctors", r.doctors());
@@ -202,8 +238,9 @@ public final class PluginConfig {
             if (t == null) continue;
             int impostors = t.getInt("impostors", 1);
             int boss = t.getInt("boss", Math.min(1, impostors));
+            int saboteur = Math.max(0, Math.min(1, t.getInt("saboteur", 1)));
             int sneaky = t.getInt("sneaky", 0);
-            int normal = Math.max(0, impostors - boss - sneaky);
+            int normal = Math.max(0, impostors - boss - saboteur - sneaky);
             int trackers = t.getInt("tracker", AutoConfigTable.defaultTrackersFor(count));
             int vigilantes = t.getInt("vigilante", AutoConfigTable.defaultVigilantesFor(count));
             result.put(count, new AutoConfigTable.Row(
@@ -211,6 +248,7 @@ public final class PluginConfig {
                     impostors,
                     normal,
                     boss,
+                    saboteur,
                     sneaky,
                     t.getInt("detectives", 1),
                     t.getInt("doctors", 1),
@@ -219,9 +257,9 @@ public final class PluginConfig {
                     Math.max(0, vigilantes),
                     t.getInt("reveals", 1),
                     t.getInt("shields", 2),
-                    t.getDouble("border-start", 250),
-                    t.getDouble("border-end", 50),
-                    t.getInt("border-shrink-minutes", 30),
+                    t.getDouble("border-start", AutoConfigTable.borderStartFor(count)),
+                    t.getDouble("border-end", AutoConfigTable.borderEndFor(count)),
+                    t.getInt("border-shrink-minutes", AutoConfigTable.borderShrinkMinutesFor(count)),
                     t.getInt("grace-minutes", 3),
                     t.getInt("meeting-interval-minutes", 7),
                     t.getInt("discussion-seconds", 90),
@@ -243,6 +281,7 @@ public final class PluginConfig {
         FileConfiguration cfg = config();
         cfg.set("roles.killer", r.impostors());
         cfg.set("roles.boss", r.boss());
+        cfg.set("roles.saboteur", r.saboteur());
         cfg.set("roles.sneaky", r.sneaky());
         cfg.set("roles.detective", r.detectives());
         cfg.set("roles.doctor", r.doctors());
@@ -257,6 +296,7 @@ public final class PluginConfig {
         cfg.set("abilities.sneaky-cooldown-seconds", AutoConfigTable.SHARED_SNEAKY_COOLDOWN_SECONDS);
         cfg.set("abilities.tracker-duration-seconds", AutoConfigTable.SHARED_TRACKER_DURATION_SECONDS);
         cfg.set("abilities.tracker-cooldown-seconds", AutoConfigTable.SHARED_TRACKER_COOLDOWN_SECONDS);
+        cfg.set("abilities.scatter-cooldown-seconds", AutoConfigTable.SHARED_SCATTER_COOLDOWN_SECONDS);
 
         cfg.set("border.start", r.borderStart());
         cfg.set("border.end", r.borderEnd());
@@ -355,6 +395,9 @@ public final class PluginConfig {
     public int getBossCount() { return Math.max(0, Math.min(1, config().getInt("roles.boss", 1))); }
     public void setBossCount(int count) { config().set("roles.boss", Math.max(0, Math.min(1, count))); plugin.saveConfig(); }
 
+    public int getSaboteurCount() { return Math.max(0, Math.min(1, config().getInt("roles.saboteur", 1))); }
+    public void setSaboteurCount(int count) { config().set("roles.saboteur", Math.max(0, Math.min(1, count))); plugin.saveConfig(); }
+
     public int getSneakyCount() { return Math.max(0, config().getInt("roles.sneaky", 1)); }
     public void setSneakyCount(int count) { config().set("roles.sneaky", Math.max(0, count)); plugin.saveConfig(); }
 
@@ -393,6 +436,18 @@ public final class PluginConfig {
 
     public int getTrackerCooldownSeconds() { return Math.max(0, config().getInt("abilities.tracker-cooldown-seconds", 90)); }
     public void setTrackerCooldownSeconds(int seconds) { config().set("abilities.tracker-cooldown-seconds", Math.max(0, seconds)); plugin.saveConfig(); }
+
+    public int getScatterCooldownSeconds() { return Math.max(0, config().getInt("abilities.scatter-cooldown-seconds", 300)); }
+    public void setScatterCooldownSeconds(int seconds) { config().set("abilities.scatter-cooldown-seconds", Math.max(0, seconds)); plugin.saveConfig(); }
+
+    public boolean isDropsEnabled() { return config().getBoolean("features.drops", true); }
+    public void setDropsEnabled(boolean enabled) { config().set("features.drops", enabled); plugin.saveConfig(); }
+
+    public boolean isInvestigateEnabled() { return config().getBoolean("features.investigate", true); }
+    public void setInvestigateEnabled(boolean enabled) { config().set("features.investigate", enabled); plugin.saveConfig(); }
+
+    public boolean isScatterEnabled() { return config().getBoolean("features.scatter", true); }
+    public void setScatterEnabled(boolean enabled) { config().set("features.scatter", enabled); plugin.saveConfig(); }
 
     public int getLightsOutSeconds() { return Math.max(0, config().getInt("abilities.lights-out-seconds", 15)); }
     public void setLightsOutSeconds(int seconds) { config().set("abilities.lights-out-seconds", Math.max(0, seconds)); plugin.saveConfig(); }
@@ -505,13 +560,13 @@ public final class PluginConfig {
 
     // --- Border ---
 
-    public double getBorderStart() { return Math.max(10.0, config().getDouble("border.start", 1000.0)); }
+    public double getBorderStart() { return Math.max(10.0, config().getDouble("border.start", 450.0)); }
     public void setBorderStart(double start) { config().set("border.start", Math.max(10.0, start)); plugin.saveConfig(); }
 
-    public double getBorderEnd() { return Math.max(10.0, config().getDouble("border.end", 100.0)); }
+    public double getBorderEnd() { return Math.max(10.0, config().getDouble("border.end", 78.0)); }
     public void setBorderEnd(double end) { config().set("border.end", Math.max(10.0, end)); plugin.saveConfig(); }
 
-    public int getBorderShrinkMinutes() { return Math.max(1, config().getInt("border.shrink-minutes", 180)); }
+    public int getBorderShrinkMinutes() { return Math.max(1, config().getInt("border.shrink-minutes", 18)); }
     public void setBorderShrinkMinutes(int minutes) { config().set("border.shrink-minutes", Math.max(1, minutes)); plugin.saveConfig(); }
 
     public void setBorder(double start, double end, int shrinkMinutes) {

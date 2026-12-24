@@ -2,6 +2,7 @@ package dev.riberii.mafia.game;
 
 import dev.riberii.mafia.core.CombatRules;
 import dev.riberii.mafia.core.GamePhase;
+import dev.riberii.mafia.core.HungerRules;
 import dev.riberii.mafia.core.ImpostorRules;
 import dev.riberii.mafia.core.PlayerRecord;
 import net.kyori.adventure.text.Component;
@@ -317,7 +318,7 @@ public final class CombatListener implements Listener {
     @EventHandler(ignoreCancelled = true)
     public void onFoodChange(FoodLevelChangeEvent event) {
         if (!(event.getEntity() instanceof Player player)) return;
-        if (gameManager.getPhase().isMeeting() && gameManager.isAliveParticipant(player.getUniqueId())) {
+        if (HungerRules.isHungerFrozen(gameManager.getPhase(), gameManager.isAliveParticipant(player.getUniqueId()))) {
             event.setCancelled(true);
         }
     }

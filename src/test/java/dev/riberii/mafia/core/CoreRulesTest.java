@@ -20,12 +20,19 @@ class CoreRulesTest {
             AutoConfigTable.Row row = AutoConfigTable.select(count, AutoConfigTable.DEFAULT_TABLE).orElseThrow();
             assertEquals(count, row.players());
             assertEquals(1, row.boss());
-            assertEquals(row.impostors(), row.normalKillers() + row.boss() + row.sneaky());
+            assertEquals(1, row.saboteur());
+            assertEquals(row.impostors(), row.normalKillers() + row.boss() + row.saboteur() + row.sneaky());
+
+            // Verify border formula: start = 300 + 25*(n-6), end = 60 + 3*(n-6), shrink = 15 + floor((n-6)/2)
+            assertEquals(300 + 25 * (count - 6), row.borderStart(), 0.001);
+            assertEquals(60 + 3 * (count - 6), row.borderEnd(), 0.001);
+            assertEquals(15 + Math.floorDiv(count - 6, 2), row.borderShrinkMinutes());
 
             RoleAllocator.ValidationResult res = RoleAllocator.validate(
                     count,
                     row.impostors(),
                     row.boss(),
+                    row.saboteur(),
                     row.sneaky(),
                     row.detectives(),
                     row.doctors(),
@@ -190,16 +197,17 @@ class CoreRulesTest {
         assertEquals(12, row12.players());
         assertEquals(4, row12.impostors());
         assertEquals(1, row12.boss());
+        assertEquals(1, row12.saboteur());
         assertEquals(1, row12.sneaky());
-        assertEquals(2, row12.normalKillers());
+        assertEquals(1, row12.normalKillers());
         assertEquals(2, row12.detectives());
         assertEquals(1, row12.doctors());
         assertEquals(1, row12.scientists());
         assertEquals(2, row12.reveals());
         assertEquals(2, row12.shields());
-        assertEquals(234, row12.borderStart());
-        assertEquals(42, row12.borderEnd());
-        assertEquals(26, row12.borderShrinkMinutes());
+        assertEquals(450, row12.borderStart());
+        assertEquals(78, row12.borderEnd());
+        assertEquals(18, row12.borderShrinkMinutes());
         assertEquals(4, row12.graceMinutes());
         assertEquals(7, row12.meetingIntervalMinutes());
         assertEquals(90, row12.discussionSeconds());
@@ -460,5 +468,91 @@ class CoreRulesTest {
         assertTrue(deferred.isPendingFinalHuntAfterMeeting());
         assertEquals(EndgameRules.EndgameAction.START_FINAL_HUNT, deferred.onMeetingEnded());
         assertFalse(deferred.isPendingFinalHuntAfterMeeting());
+    }
+
+    @Test
+    void saboteurAllocationValidationAndRoleProperties() {
+        // Invalid: saboteur > 1
+        assertFalse(RoleAllocator.validate(10, 3, 1, 2, 0, 1, 1, 0, 0, 0, 1, 30).valid());
+        // Invalid: boss + saboteur + sneaky > total impostors
+        assertFalse(RoleAllocator.validate(10, 2, 1, 1, 1, 1, 1, 0, 0, 0, 1, 30).valid());
+
+        // Valid 6-player auto layout: 2 impostors -> 1 Boss + 1 Saboteur + 0 Sneaky + 0 Normal
+        List<UUID> six = List.of(
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()
+        );
+        Map<UUID, Role> assigned = RoleAllocator.assign(six, 2, 1, 1, 0, 1, 1, 0, 0, 0, new Random(1));
+        assertEquals(1, assigned.values().stream().filter(r -> r == Role.MAFIA_BOSS).count());
+        assertEquals(1, assigned.values().stream().filter(r -> r == Role.SABOTEUR).count());
+        assertEquals(2, assigned.values().stream().filter(Role::isKiller).count());
+        assertEquals("Saboteur", Role.SABOTEUR.getDisplayName());
+        assertTrue(Role.SABOTEUR.isSaboteur());
+        assertTrue(Role.SABOTEUR.isKiller());
+        assertEquals("killer", Role.SABOTEUR.getTeamLabel());
+    }
+
+    @Test
+    void supplyDropScatterChargeInvestigationAndHungerRulesWork() {
+        // Supply Drops
+        assertEquals(2, SupplyDropRules.computeDropCount(4));
+        assertEquals(2, SupplyDropRules.computeDropCount(12));
+        assertEquals(3, SupplyDropRules.computeDropCount(18));
+        assertEquals(5, SupplyDropRules.computeDropCount(30));
+        assertEquals(SupplyDropRules.ClaimState.TOO_CROWDED, SupplyDropRules.evaluateClaim(true, true, 2, 6_000L));
+        assertEquals(SupplyDropRules.ClaimState.PROGRESSING, SupplyDropRules.evaluateClaim(true, true, 1, 3_000L));
+        assertEquals(SupplyDropRules.ClaimState.CLAIMED, SupplyDropRules.evaluateClaim(true, true, 1, 5_000L));
+        assertEquals(SupplyDropRules.ClaimState.NOT_CLAIMING, SupplyDropRules.evaluateClaim(false, true, 0, 5_000L));
+
+        // Scatter Charge cooldowns, phase blocking, and target filtering
+        ScatterChargeRules scatter = new ScatterChargeRules();
+        UUID imp1 = UUID.randomUUID();
+        UUID imp2 = UUID.randomUUID();
+        assertEquals(ScatterChargeRules.UseResult.BLOCKED_GRACE, scatter.tryConsume(true, GamePhase.GRACE, imp1, 1_000L, 300));
+        assertEquals(ScatterChargeRules.UseResult.BLOCKED_MEETING, scatter.tryConsume(true, GamePhase.VOTE, imp1, 1_000L, 300));
+        assertEquals(ScatterChargeRules.UseResult.FEATURE_DISABLED, scatter.tryConsume(false, GamePhase.SURVIVAL, imp1, 1_000L, 300));
+        assertEquals(ScatterChargeRules.UseResult.ALLOWED, scatter.tryConsume(true, GamePhase.SURVIVAL, imp1, 1_000L, 300));
+        assertEquals(ScatterChargeRules.UseResult.PERSONAL_COOLDOWN, scatter.tryConsume(true, GamePhase.SURVIVAL, imp1, 60_000L, 300));
+        // Team cooldown blocks imp2 within 30s
+        assertEquals(ScatterChargeRules.UseResult.TEAM_COOLDOWN, scatter.tryConsume(true, GamePhase.SURVIVAL, imp2, 20_000L, 300));
+        // After 30s, imp2 is allowed (including in FINAL_SHOWDOWN)
+        assertEquals(ScatterChargeRules.UseResult.ALLOWED, scatter.tryConsume(true, GamePhase.FINAL_SHOWDOWN, imp2, 31_000L, 300));
+        // Affects living non-impostors within 8 blocks only
+        assertTrue(ScatterChargeRules.shouldAffectTarget(Role.INNOCENT, true, 7.9));
+        assertFalse(ScatterChargeRules.shouldAffectTarget(Role.INNOCENT, true, 8.1));
+        assertFalse(ScatterChargeRules.shouldAffectTarget(Role.SABOTEUR, true, 2.0));
+        assertFalse(ScatterChargeRules.shouldAffectTarget(Role.DETECTIVE, false, 2.0));
+
+        // Investigation rules
+        assertEquals(1, InvestigationRules.initialReveals(true, 3));
+        assertEquals(3, InvestigationRules.initialReveals(false, 3));
+        InvestigationRules inv = new InvestigationRules();
+        UUID target = UUID.randomUUID();
+        inv.start(target, 1_000L);
+        assertEquals(InvestigationRules.TickStatus.IN_PROGRESS, inv.evaluate(GamePhase.SURVIVAL, true, 8.0, true, 5_000L));
+        assertEquals(InvestigationRules.TickStatus.COMPLETE, inv.evaluate(GamePhase.SURVIVAL, true, 9.5, true, 11_000L));
+        inv.start(target, 20_000L);
+        assertEquals(InvestigationRules.TickStatus.CANCELLED_RANGE, inv.evaluate(GamePhase.SURVIVAL, true, 10.5, true, 22_000L));
+        inv.start(target, 30_000L);
+        assertEquals(InvestigationRules.TickStatus.CANCELLED_LOS, inv.evaluate(GamePhase.SURVIVAL, true, 5.0, false, 32_000L));
+        inv.start(target, 40_000L);
+        assertEquals(InvestigationRules.TickStatus.CANCELLED_MEETING, inv.evaluate(GamePhase.DISCUSSION, true, 5.0, true, 42_000L));
+
+        // Detective reveal earning capped at max
+        PlayerRecord det = new PlayerRecord(UUID.randomUUID(), "Det", Role.DETECTIVE, 1);
+        assertTrue(det.grantDetectiveReveal(2));
+        assertEquals(2, det.getDetectiveRevealsLeft());
+        assertFalse(det.grantDetectiveReveal(2));
+
+        // Hunger rules
+        assertFalse(HungerRules.isHungerFrozen(GamePhase.GRACE, true));
+        assertFalse(HungerRules.isHungerFrozen(GamePhase.SURVIVAL, true));
+        assertFalse(HungerRules.isHungerFrozen(GamePhase.FINAL_SHOWDOWN, true));
+        assertTrue(HungerRules.isHungerFrozen(GamePhase.DISCUSSION, true));
+        assertTrue(HungerRules.isHungerFrozen(GamePhase.VOTE, true));
+        assertFalse(HungerRules.isHungerFrozen(GamePhase.DISCUSSION, false));
+        assertTrue(HungerRules.shouldOverridePeaceful("PEACEFUL"));
+        assertFalse(HungerRules.shouldOverridePeaceful("NORMAL"));
+        assertEquals(5.0f, HungerRules.START_SATURATION, 0.001f);
     }
 }

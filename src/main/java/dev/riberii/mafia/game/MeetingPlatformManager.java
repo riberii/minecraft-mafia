@@ -126,6 +126,10 @@ public final class MeetingPlatformManager implements Listener {
         return loc.getY() >= floorY && loc.getY() <= floorY + CLEAR_HEIGHT + 1.5;
     }
 
+    public int getRadius() {
+        return radius;
+    }
+
     public Location getCenterTop() {
         if (!built || protectedWorld == null) return null;
         World world = Bukkit.getWorld(protectedWorld);

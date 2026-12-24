@@ -5,6 +5,8 @@ import dev.riberii.mafia.core.AutoConfigTable;
 import dev.riberii.mafia.core.EndgameRules;
 import dev.riberii.mafia.core.GamePhase;
 import dev.riberii.mafia.core.GameSettings;
+import dev.riberii.mafia.core.HungerRules;
+import dev.riberii.mafia.core.InvestigationRules;
 import dev.riberii.mafia.core.PlayerRecord;
 import dev.riberii.mafia.core.Role;
 import dev.riberii.mafia.core.RoleAllocator;
@@ -20,6 +22,7 @@ import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
+import org.bukkit.Difficulty;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -89,6 +92,7 @@ public final class GameManager {
     private double originalBorderSize;
     private Location originalBorderCenter;
     private boolean borderSaved = false;
+    private final Map<UUID, Difficulty> savedDifficulties = new HashMap<>();
 
     public GameManager(JavaPlugin plugin, PluginConfig config, SoundHelper sounds,
                        MeetingPlatformManager platformManager, SpecialItemManager specialItems) {
@@ -248,6 +252,7 @@ public final class GameManager {
                 participantUuids.size(),
                 newSettings.killerCount(),
                 newSettings.bossCount(),
+                newSettings.saboteurCount(),
                 newSettings.sneakyCount(),
                 newSettings.detectiveCount(),
                 newSettings.doctorCount(),
@@ -290,6 +295,7 @@ public final class GameManager {
                 participantUuids,
                 newSettings.killerCount(),
                 newSettings.bossCount(),
+                newSettings.saboteurCount(),
                 newSettings.sneakyCount(),
                 newSettings.detectiveCount(),
                 newSettings.doctorCount(),
@@ -299,6 +305,7 @@ public final class GameManager {
                 new Random()
         );
 
+        int startReveals = InvestigationRules.initialReveals(newSettings.investigationEnabled(), newSettings.detectiveReveals());
         for (UUID uuid : participantUuids) {
             Player player = Bukkit.getPlayer(uuid);
             String name = player != null ? player.getName() : configured.getOrDefault(uuid, uuid.toString());
@@ -307,7 +314,7 @@ public final class GameManager {
                     uuid,
                     name,
                     role,
-                    role == Role.DETECTIVE ? newSettings.detectiveReveals() : 0,
+                    role == Role.DETECTIVE ? startReveals : 0,
                     role == Role.VIGILANTE ? newSettings.vigilanteFreeKills() : 0
             );
             records.put(uuid, record);
@@ -315,6 +322,9 @@ public final class GameManager {
                 shields.registerDoctor(uuid, newSettings.doctorShields());
             }
         }
+
+        // Upgrade Peaceful worlds to Normal for the duration of the game so hunger drains normally
+        applyGameDifficulty();
 
         // Save and apply world border
         WorldBorder border = gameWorld.getWorldBorder();
@@ -367,10 +377,10 @@ public final class GameManager {
     }
 
     private void sendAutoSummary(CommandSender sender, int playerCount, GameSettings s) {
-        int normalKillers = Math.max(0, s.killerCount() - s.bossCount() - s.sneakyCount());
+        int normalKillers = Math.max(0, s.killerCount() - s.bossCount() - s.saboteurCount() - s.sneakyCount());
         sender.sendMessage(Component.text("=== Auto Settings Applied (" + playerCount + " players, game only) ===", NamedTextColor.GOLD));
         sender.sendMessage(Component.text("Impostors: " + s.killerCount()
-                + " (Normal=" + normalKillers + ", Boss=" + s.bossCount() + ", Sneaky=" + s.sneakyCount() + ")"
+                + " (Normal=" + normalKillers + ", Boss=" + s.bossCount() + ", Sab=" + s.saboteurCount() + ", Sneaky=" + s.sneakyCount() + ")"
                 + " | Det=" + s.detectiveCount()
                 + ", Doc=" + s.doctorCount()
                 + ", Sci=" + s.scientistCount()
@@ -380,7 +390,8 @@ public final class GameManager {
                 + ", shields=" + s.doctorShields()
                 + ", sneaky=" + s.sneakyDurationSeconds() + "s/" + s.sneakyCooldownSeconds() + "s"
                 + ", tracker=" + s.trackerDurationSeconds() + "s/" + s.trackerCooldownSeconds() + "s"
-                + ", lightsout=" + s.lightsOutSeconds() + "s"
+                + ", scatter=" + s.scatterCooldownSeconds() + "s/30s"
+                + ", lightsout=" + s.lightsOutSeconds() + "s (Saboteur)"
                 + ", dmg=" + String.format(java.util.Locale.ROOT, "%.2fx", s.killerDamageMultiplier()), NamedTextColor.GRAY));
         sender.sendMessage(Component.text("Border: " + (int) s.borderStart() + " -> " + (int) s.borderEnd()
                 + " over " + (s.borderShrinkSeconds() / 60L) + "m"
@@ -439,6 +450,7 @@ public final class GameManager {
         }
 
         restoreBorder();
+        restoreDifficulties();
         clearHeadLabels();
         clearVoteLabels();
         if (voteResultsMenu != null) {
@@ -973,8 +985,8 @@ public final class GameManager {
         player.getInventory().setArmorContents(null);
         player.getInventory().setItemInOffHand(null);
         player.setHealth(20.0);
-        player.setFoodLevel(20);
-        player.setSaturation(20f);
+        player.setFoodLevel(HungerRules.START_FOOD_LEVEL);
+        player.setSaturation(HungerRules.START_SATURATION);
         player.setFireTicks(0);
         player.setFallDistance(0f);
         player.setExp(0f);
@@ -988,6 +1000,7 @@ public final class GameManager {
         NamedTextColor color = switch (role) {
             case KILLER -> NamedTextColor.RED;
             case MAFIA_BOSS -> NamedTextColor.DARK_RED;
+            case SABOTEUR -> NamedTextColor.GOLD;
             case SNEAKY_MURDERER -> NamedTextColor.DARK_PURPLE;
             case DETECTIVE -> NamedTextColor.AQUA;
             case DOCTOR -> NamedTextColor.GREEN;
@@ -1006,6 +1019,11 @@ public final class GameManager {
                 .append(Component.text(role.getDisplayName(), color, TextDecoration.BOLD))
                 .append(Component.text(" — " + roleSubtitle(role), NamedTextColor.GRAY)));
 
+        // Slot index 5 (6th hotbar slot): Scatter Charge for every impostor type
+        if (role.isKiller() && settings.scatterChargeEnabled()) {
+            specialItems.giveInSlot6(player, specialItems.createScatterChargeItem(settings.scatterCooldownSeconds()));
+        }
+
         // Slot index 6 (7th hotbar slot): Boss Compass or Sneaky Shadow Cloak
         if (role.isBoss()) {
             specialItems.giveInSlot7(player, specialItems.createBossCompass(gameWorld));
@@ -1016,14 +1034,14 @@ public final class GameManager {
         // Slot index 7 (8th hotbar slot): private role-specific handbook
         specialItems.giveInSlot8(player, specialItems.createRoleHandbook(role, settings, records.size()));
 
-        // Slot index 8 (9th hotbar slot): Detective book, Doctor Barrier, Scientist clock, or Lights Out for impostors
-        if (role.isKiller()) {
+        // Slot index 8 (9th hotbar slot): Detective book, Doctor stick, Scientist clock, Tracker, or Lights Out (Saboteur ONLY)
+        if (role.isSaboteur()) {
             if (settings.lightsOutSeconds() > 0) {
                 specialItems.giveInSlot9(player, specialItems.createLightsOutItem(settings.lightsOutSeconds()));
             }
-        } else {
+        } else if (!role.isKiller()) {
             switch (role) {
-                case DETECTIVE -> specialItems.giveInSlot9(player, specialItems.createDetectiveBook(settings.detectiveReveals()));
+                case DETECTIVE -> specialItems.giveInSlot9(player, specialItems.createDetectiveBook(record.getDetectiveRevealsLeft()));
                 case DOCTOR -> specialItems.giveInSlot9(player, specialItems.createDoctorShieldItem());
                 case SCIENTIST -> specialItems.giveInSlot9(player, specialItems.createScientistVitalsItem());
                 case TRACKER -> specialItems.giveInSlot9(player, specialItems.createTrackerItem(settings.trackerDurationSeconds(), settings.trackerCooldownSeconds()));
@@ -1035,9 +1053,9 @@ public final class GameManager {
     private void broadcastGameSettings(GameSettings s, int totalPlayers) {
         String rolesLine = "Roles (" + totalPlayers + "p): "
                 + s.killerCount() + " impostor" + (s.killerCount() == 1 ? "" : "s")
-                + " (Boss=" + s.bossCount() + ", Sneaky=" + s.sneakyCount() + ")"
+                + " (Boss=" + s.bossCount() + ", Sab=" + s.saboteurCount() + ", Sneaky=" + s.sneakyCount() + ")"
                 + ", " + s.detectiveCount() + " detective" + (s.detectiveCount() == 1 ? "" : "s")
-                + " (" + s.detectiveReveals() + " rev)"
+                + " (" + s.detectiveReveals() + " max rev)"
                 + ", " + s.doctorCount() + " doctor" + (s.doctorCount() == 1 ? "" : "s")
                 + " (" + s.doctorShields() + " shields)"
                 + ", " + s.scientistCount() + " scientist" + (s.scientistCount() == 1 ? "" : "s")
@@ -1047,9 +1065,13 @@ public final class GameManager {
         broadcast(Component.text(rolesLine, NamedTextColor.AQUA));
         broadcast(Component.text("Impostors: damage=" + String.format(java.util.Locale.ROOT, "%.2fx", s.killerDamageMultiplier())
                 + " | killer CD=" + formatCooldown(s.killerCooldownSeconds())
-                + " | Lights Out=" + (s.lightsOutSeconds() <= 0 ? "off" : s.lightsOutSeconds() + "s (1 team use)")
+                + " | Lights Out=" + (s.lightsOutSeconds() <= 0 ? "off" : s.lightsOutSeconds() + "s (Saboteur only)")
                 + " | Sneaky=" + s.sneakyDurationSeconds() + "s/" + s.sneakyCooldownSeconds() + "s"
+                + " | Scatter=" + (s.scatterChargeEnabled() ? formatDuration(s.scatterCooldownSeconds()) + "/30s team" : "off")
                 + " | Tracker=" + s.trackerDurationSeconds() + "s/" + s.trackerCooldownSeconds() + "s", NamedTextColor.GRAY));
+        broadcast(Component.text("Features: drops=" + (s.supplyDropsEnabled() ? "on" : "off")
+                + " | investigate=" + (s.investigationEnabled() ? "on" : "off")
+                + " | scatter=" + (s.scatterChargeEnabled() ? "on" : "off"), NamedTextColor.GRAY));
         broadcast(Component.text("Timers: grace=" + formatDuration(s.graceSeconds())
                 + " (" + (s.graceBlockAllDamage() ? "all dmg off" : "PvP off") + ")"
                 + " | innocent CD=" + formatDuration(s.innocentCountdownSeconds())
@@ -1076,9 +1098,10 @@ public final class GameManager {
         return switch (role) {
             case KILLER -> "Eliminate innocents. " + cdLabel + ".";
             case MAFIA_BOSS -> "Track impostors with your Boss Compass. " + cdLabel + ".";
+            case SABOTEUR -> "Use Lights Out to blind all living innocents once. " + cdLabel + ".";
             case SNEAKY_MURDERER -> "Use Shadow Cloak to vanish. " + cdLabel + ".";
             case DETECTIVE -> "Right-click a player with your book to reveal their role.";
-            case DOCTOR -> "Use your Barrier item or /shield to protect players.";
+            case DOCTOR -> "Use your Protector stick or /shield to protect players.";
             case SCIENTIST -> "Use your clock item or /vitals to check vital signs.";
             case TRACKER -> "Use your Tracker item to see live player coordinates.";
             case VIGILANTE -> "Eliminate impostors. You have " + settings.vigilanteFreeKills() + " free innocent kill(s).";
@@ -1224,6 +1247,31 @@ public final class GameManager {
         }
     }
 
+    private void applyGameDifficulty() {
+        savedDifficulties.clear();
+        for (World w : Bukkit.getWorlds()) {
+            Difficulty diff = w.getDifficulty();
+            if (HungerRules.shouldOverridePeaceful(diff.name())) {
+                savedDifficulties.put(w.getUID(), diff);
+                w.setDifficulty(Difficulty.NORMAL);
+            }
+        }
+        if (!savedDifficulties.isEmpty()) {
+            plugin.getLogger().info("Temporarily switched " + savedDifficulties.size()
+                    + " Peaceful world(s) to Normal so hunger drains normally during the game.");
+        }
+    }
+
+    private void restoreDifficulties() {
+        for (Map.Entry<UUID, Difficulty> entry : savedDifficulties.entrySet()) {
+            World w = Bukkit.getWorld(entry.getKey());
+            if (w != null) {
+                w.setDifficulty(entry.getValue());
+            }
+        }
+        savedDifficulties.clear();
+    }
+
     private void clearHeadLabels() {
         for (TextDisplay label : headLabels) {
             if (label != null && label.isValid()) {
@@ -1261,6 +1309,7 @@ public final class GameManager {
                 config.getMeetingCircleRadius(),
                 config.getKillerCount(),
                 config.getBossCount(),
+                config.getSaboteurCount(),
                 config.getSneakyCount(),
                 config.getDetectiveCount(),
                 config.getDoctorCount(),
@@ -1274,6 +1323,7 @@ public final class GameManager {
                 config.getSneakyCooldownSeconds(),
                 config.getTrackerDurationSeconds(),
                 config.getTrackerCooldownSeconds(),
+                config.getScatterCooldownSeconds(),
                 config.getLightsOutSeconds(),
                 config.getKillerDamageMultiplier(),
                 config.getGraceBlockMode() == PluginConfig.GraceBlockMode.ALL,
@@ -1286,7 +1336,10 @@ public final class GameManager {
                 config.isCombatLogKills(),
                 config.isMeetingFreezeEnabled(),
                 config.isNetherEnabled(),
-                config.isEndEnabled()
+                config.isEndEnabled(),
+                config.isDropsEnabled(),
+                config.isInvestigateEnabled(),
+                config.isScatterEnabled()
         );
     }
 
@@ -1309,6 +1362,7 @@ public final class GameManager {
                 config.getMeetingCircleRadius(),
                 row.impostors(),
                 row.boss(),
+                row.saboteur(),
                 row.sneaky(),
                 row.detectives(),
                 row.doctors(),
@@ -1322,6 +1376,7 @@ public final class GameManager {
                 AutoConfigTable.SHARED_SNEAKY_COOLDOWN_SECONDS,
                 AutoConfigTable.SHARED_TRACKER_DURATION_SECONDS,
                 AutoConfigTable.SHARED_TRACKER_COOLDOWN_SECONDS,
+                AutoConfigTable.SHARED_SCATTER_COOLDOWN_SECONDS,
                 AutoConfigTable.SHARED_LIGHTS_OUT_SECONDS,
                 AutoConfigTable.SHARED_KILLER_DAMAGE_MULTIPLIER,
                 config.getGraceBlockMode() == PluginConfig.GraceBlockMode.ALL,
@@ -1334,7 +1389,10 @@ public final class GameManager {
                 config.isCombatLogKills(),
                 config.isMeetingFreezeEnabled(),
                 config.isNetherEnabled(),
-                config.isEndEnabled()
+                config.isEndEnabled(),
+                config.isDropsEnabled(),
+                config.isInvestigateEnabled(),
+                config.isScatterEnabled()
         );
     }
 
