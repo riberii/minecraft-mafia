@@ -2,6 +2,7 @@ package dev.riberii.mafia.game;
 
 import dev.riberii.mafia.config.PluginConfig;
 import dev.riberii.mafia.core.AutoConfigTable;
+import dev.riberii.mafia.core.EndgameRules;
 import dev.riberii.mafia.core.GamePhase;
 import dev.riberii.mafia.core.GameSettings;
 import dev.riberii.mafia.core.PlayerRecord;
@@ -11,6 +12,7 @@ import dev.riberii.mafia.core.ShieldRules;
 import dev.riberii.mafia.core.VoteTally;
 import dev.riberii.mafia.core.WinChecker;
 import dev.riberii.mafia.core.WinResult;
+import dev.riberii.mafia.ui.TrackerMenu;
 import dev.riberii.mafia.ui.VoteResultsMenu;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -21,6 +23,7 @@ import org.bukkit.Color;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.WorldBorder;
 import org.bukkit.attribute.Attribute;
@@ -61,12 +64,14 @@ public final class GameManager {
     private final List<GameHooks> hooks = new ArrayList<>();
     private VoteResultsMenu voteResultsMenu;
     private ImpostorAbilityManager impostorAbilities;
+    private TrackerMenu trackerMenu;
 
     private GamePhase phase = GamePhase.IDLE;
     private GameSettings settings;
     private final Map<UUID, PlayerRecord> records = new LinkedHashMap<>();
     private final ShieldRules shields = new ShieldRules();
     private final VoteTally voteTally = new VoteTally();
+    private final EndgameRules endgameRules = new EndgameRules();
     private final Map<UUID, Location> savedPreMeetingLocations = new HashMap<>();
     private final Map<UUID, Location> pendingReturnLocations = new HashMap<>();
     private final Set<UUID> spectators = new HashSet<>();
@@ -75,6 +80,7 @@ public final class GameManager {
 
     private long phaseEndMs = 0L;
     private long nextMeetingMs = 0L;
+    private long lastTickSoundSec = -1L;
     private BukkitTask tickerTask;
     private BukkitTask tallyFollowUpTask;
 
@@ -105,8 +111,28 @@ public final class GameManager {
         this.impostorAbilities = impostorAbilities;
     }
 
+    public void setTrackerMenu(TrackerMenu trackerMenu) {
+        this.trackerMenu = trackerMenu;
+    }
+
     public boolean isMeetingFreezeActive() {
         return phase.isMeeting() && settings != null && settings.meetingFreezeEnabled();
+    }
+
+    /**
+     * Platform confinement is active during meetings when meetingfreeze is ON,
+     * AND ALWAYS during FINAL_SHOWDOWN regardless of meetingfreeze.
+     */
+    public boolean isPlatformConfinedActive() {
+        return phase == GamePhase.FINAL_SHOWDOWN || isMeetingFreezeActive();
+    }
+
+    public boolean isShowdownGraceActive() {
+        return phase == GamePhase.FINAL_SHOWDOWN && endgameRules.isShowdownGraceActive(System.currentTimeMillis());
+    }
+
+    public long getShowdownGraceRemainingSeconds(long nowMs) {
+        return (endgameRules.getShowdownGraceRemainingMs(nowMs) + 999L) / 1000L;
     }
 
     // --- State queries ---
@@ -226,6 +252,7 @@ public final class GameManager {
                 newSettings.detectiveCount(),
                 newSettings.doctorCount(),
                 newSettings.scientistCount(),
+                newSettings.trackerCount(),
                 newSettings.vigilanteCount(),
                 newSettings.minPlayers(),
                 newSettings.maxPlayers()
@@ -247,6 +274,8 @@ public final class GameManager {
         this.records.clear();
         this.shields.clear();
         this.voteTally.clear();
+        this.endgameRules.reset();
+        this.lastTickSoundSec = -1L;
         this.savedPreMeetingLocations.clear();
         this.pendingReturnLocations.clear();
         this.spectators.clear();
@@ -265,6 +294,7 @@ public final class GameManager {
                 newSettings.detectiveCount(),
                 newSettings.doctorCount(),
                 newSettings.scientistCount(),
+                newSettings.trackerCount(),
                 newSettings.vigilanteCount(),
                 new Random()
         );
@@ -344,14 +374,18 @@ public final class GameManager {
                 + " | Det=" + s.detectiveCount()
                 + ", Doc=" + s.doctorCount()
                 + ", Sci=" + s.scientistCount()
-                + ", Vig=0", NamedTextColor.AQUA));
+                + ", Track=" + s.trackerCount()
+                + ", Vig=" + s.vigilanteCount(), NamedTextColor.AQUA));
         sender.sendMessage(Component.text("Abilities: reveals=" + s.detectiveReveals()
                 + ", shields=" + s.doctorShields()
                 + ", sneaky=" + s.sneakyDurationSeconds() + "s/" + s.sneakyCooldownSeconds() + "s"
+                + ", tracker=" + s.trackerDurationSeconds() + "s/" + s.trackerCooldownSeconds() + "s"
                 + ", lightsout=" + s.lightsOutSeconds() + "s"
                 + ", dmg=" + String.format(java.util.Locale.ROOT, "%.2fx", s.killerDamageMultiplier()), NamedTextColor.GRAY));
         sender.sendMessage(Component.text("Border: " + (int) s.borderStart() + " -> " + (int) s.borderEnd()
-                + " over " + (s.borderShrinkSeconds() / 60L) + "m", NamedTextColor.GRAY));
+                + " over " + (s.borderShrinkSeconds() / 60L) + "m"
+                + " | finalHunt=" + formatDuration(s.finalHuntSeconds())
+                + ", showdown=" + formatDuration(s.showdownSeconds()), NamedTextColor.GRAY));
         sender.sendMessage(Component.text("Timers: grace=" + (s.graceSeconds() / 60L) + "m"
                 + ", cooldown=" + formatCooldown(s.killerCooldownSeconds())
                 + ", countdown=" + (s.innocentCountdownSeconds() / 60L) + "m"
@@ -366,16 +400,21 @@ public final class GameManager {
         long now = System.currentTimeMillis();
         switch (phase) {
             case GRACE -> enterSurvival(now);
-            case SURVIVAL -> startMeeting(now);
+            case SURVIVAL -> {
+                if (endgameRules.areMeetingsDisabled()) return false;
+                startMeeting(now);
+            }
             case DISCUSSION -> startVote(now);
             case VOTE -> finishVoteAndMeeting(now);
+            case FINAL_HUNT -> startFinalShowdown(now);
+            case FINAL_SHOWDOWN -> finishWithWin(WinResult.TOWN_WIN);
             default -> { return false; }
         }
         return true;
     }
 
     public boolean callMeetingNow() {
-        if (phase != GamePhase.GRACE && phase != GamePhase.SURVIVAL) {
+        if ((phase != GamePhase.GRACE && phase != GamePhase.SURVIVAL) || endgameRules.areMeetingsDisabled()) {
             return false;
         }
         startMeeting(System.currentTimeMillis());
@@ -418,6 +457,8 @@ public final class GameManager {
         records.clear();
         shields.clear();
         voteTally.clear();
+        endgameRules.reset();
+        lastTickSoundSec = -1L;
         savedPreMeetingLocations.clear();
         pendingReturnLocations.clear();
         spectators.clear();
@@ -602,10 +643,88 @@ public final class GameManager {
         }
         savedPreMeetingLocations.clear();
 
+        if (endgameRules.onMeetingEnded() == EndgameRules.EndgameAction.START_FINAL_HUNT) {
+            startFinalHunt(now);
+            return;
+        }
+
         nextMeetingMs = now + settings.meetingIntervalSeconds() * 1000L;
         setPhase(GamePhase.SURVIVAL, nextMeetingMs);
         broadcast(Component.text("Survivors returned to their positions. Next meeting in "
                 + formatDuration(settings.meetingIntervalSeconds()) + ".", NamedTextColor.GREEN));
+    }
+
+    private void startFinalHunt(long now) {
+        lastTickSoundSec = -1L;
+        long huntEndMs = now + settings.finalHuntSeconds() * 1000L;
+        setPhase(GamePhase.FINAL_HUNT, huntEndMs);
+
+        Title title = Title.title(
+                Component.text("FINAL HUNT", NamedTextColor.GOLD, TextDecoration.BOLD),
+                Component.text("Border finished! No more meetings.", NamedTextColor.YELLOW),
+                Title.Times.times(Duration.ofMillis(300), Duration.ofSeconds(4), Duration.ofMillis(700))
+        );
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            p.showTitle(title);
+            p.playSound(p.getLocation(), Sound.ENTITY_ENDER_DRAGON_GROWL, 0.9f, 0.9f);
+        }
+
+        broadcast(Component.text("=== FINAL HUNT ===", NamedTextColor.GOLD, TextDecoration.BOLD));
+        broadcast(Component.text("The border has finished shrinking! No more meetings will be called. "
+                + "Final Showdown begins in " + formatDuration(settings.finalHuntSeconds()) + ".", NamedTextColor.YELLOW));
+
+        for (PlayerRecord rec : getLivingRecords()) {
+            Player p = Bukkit.getPlayer(rec.getUuid());
+            if (p == null || !p.isOnline()) continue;
+            if (rec.getRole().isKiller()) {
+                p.sendMessage(Component.text("Goal: Eliminate the innocents before Final Showdown begins!", NamedTextColor.RED));
+            } else {
+                p.sendMessage(Component.text("Goal: Survive until Final Showdown!", NamedTextColor.GREEN));
+            }
+        }
+    }
+
+    private void startFinalShowdown(long now) {
+        lastTickSoundSec = -1L;
+        clearHeadLabels();
+
+        if (platformManager.getCenterTop() == null && spawnCenter != null) {
+            spawnCenter = platformManager.buildPlatform(spawnCenter, settings.meetingCircleRadius());
+        }
+        List<PlayerRecord> living = getLivingRecords();
+        teleportLivingToCircle(living);
+
+        endgameRules.beginShowdownGrace(now);
+        long showdownEndMs = now + (EndgameRules.SHOWDOWN_GRACE_SECONDS + settings.showdownSeconds()) * 1000L;
+        setPhase(GamePhase.FINAL_SHOWDOWN, showdownEndMs);
+
+        Title title = Title.title(
+                Component.text("FINAL SHOWDOWN", NamedTextColor.RED, TextDecoration.BOLD),
+                Component.text("Fight! 3s grace, then " + formatDuration(settings.showdownSeconds()) + "!", NamedTextColor.YELLOW),
+                Title.Times.times(Duration.ofMillis(300), Duration.ofSeconds(4), Duration.ofMillis(700))
+        );
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            p.showTitle(title);
+            p.playSound(p.getLocation(), Sound.ENTITY_ENDER_DRAGON_GROWL, 1.0f, 0.7f);
+        }
+
+        broadcast(Component.text("=== FINAL SHOWDOWN ===", NamedTextColor.RED, TextDecoration.BOLD));
+        broadcast(Component.text("All living players have been teleported to the platform! "
+                + "No leaving the platform, no voting, PvP ON, role items work! "
+                + "3s damage grace, then " + formatDuration(settings.showdownSeconds())
+                + " — if time runs out, INNOCENTS WIN!", NamedTextColor.YELLOW));
+
+        for (PlayerRecord rec : living) {
+            Player p = Bukkit.getPlayer(rec.getUuid());
+            if (p == null || !p.isOnline()) continue;
+            if (rec.getRole().isKiller()) {
+                p.sendMessage(Component.text("Goal: Eliminate the innocents within "
+                        + formatDuration(settings.showdownSeconds()) + " or the Innocents win!", NamedTextColor.RED));
+            } else {
+                p.sendMessage(Component.text("Goal: Survive "
+                        + formatDuration(settings.showdownSeconds()) + " to win!", NamedTextColor.GREEN));
+            }
+        }
     }
 
     // --- Elimination / Shield Pop / Win check ---
@@ -746,8 +865,12 @@ public final class GameManager {
         if (!phase.isActive()) return false;
         Optional<WinResult> result = WinChecker.check(records.values());
         if (result.isEmpty()) return false;
+        finishWithWin(result.get());
+        return true;
+    }
 
-        WinResult win = result.get();
+    private void finishWithWin(WinResult win) {
+        if (!phase.isActive()) return;
         broadcast(Component.text("=== GAME OVER ===", NamedTextColor.GOLD, TextDecoration.BOLD));
         broadcast(Component.text(win.getMessage(), NamedTextColor.AQUA, TextDecoration.BOLD));
         for (PlayerRecord record : records.values()) {
@@ -756,7 +879,6 @@ public final class GameManager {
                     record.getRole().isKiller() ? NamedTextColor.RED : NamedTextColor.GREEN));
         }
         stopGame(null);
-        return true;
     }
 
     // --- Ticker ---
@@ -788,15 +910,53 @@ public final class GameManager {
                 }
             }
 
-            // 2. Phase timer checks
+            // 2. Check world border shrink completion
+            if (gameWorld != null && settings != null && !endgameRules.isBorderFinished()
+                    && gameWorld.getWorldBorder().getSize() <= settings.borderEnd() + 0.5) {
+                EndgameRules.EndgameAction borderAction = endgameRules.onBorderFinished(phase);
+                if (borderAction == EndgameRules.EndgameAction.START_FINAL_HUNT) {
+                    startFinalHunt(now);
+                }
+            }
+
+            // 3. Phase & endgame timer checks
             if (phase == GamePhase.GRACE && now >= phaseEndMs) {
                 enterSurvival(now);
-            } else if (phase == GamePhase.SURVIVAL && now >= phaseEndMs) {
+            } else if (phase == GamePhase.SURVIVAL && now >= phaseEndMs && !endgameRules.areMeetingsDisabled()) {
                 startMeeting(now);
             } else if (phase == GamePhase.DISCUSSION && now >= phaseEndMs) {
                 startVote(now);
             } else if (phase == GamePhase.VOTE && now >= phaseEndMs) {
                 finishVoteAndMeeting(now);
+            } else if (phase.isEndgame()) {
+                EndgameRules.EndgameAction endgameAction = endgameRules.evaluateTick(phase, phaseEndMs, now);
+                switch (endgameAction) {
+                    case START_FINAL_SHOWDOWN -> startFinalShowdown(now);
+                    case SHOWDOWN_GRACE_ENDED -> {
+                        phaseEndMs = now + settings.showdownSeconds() * 1000L;
+                        lastTickSoundSec = -1L;
+                        broadcast(Component.text("Final Showdown begins! Fight!", NamedTextColor.RED, TextDecoration.BOLD));
+                        for (Player p : Bukkit.getOnlinePlayers()) {
+                            p.playSound(p.getLocation(), Sound.ENTITY_ENDER_DRAGON_GROWL, 0.8f, 1.2f);
+                        }
+                    }
+                    case INNOCENTS_WIN_TIMEOUT -> {
+                        finishWithWin(EndgameRules.timeoutResult().orElse(WinResult.TOWN_WIN));
+                        return;
+                    }
+                    default -> {}
+                }
+
+                // Tick sound for last 10 seconds of Final Hunt & Final Showdown (after grace)
+                if (phase.isEndgame() && !(phase == GamePhase.FINAL_SHOWDOWN && endgameRules.isShowdownGraceActive(now))) {
+                    long remSec = getPhaseRemainingSeconds(now);
+                    if (remSec >= 1L && remSec <= 10L && remSec != lastTickSoundSec) {
+                        lastTickSoundSec = remSec;
+                        for (Player p : Bukkit.getOnlinePlayers()) {
+                            p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.9f, remSec <= 3L ? 1.8f : 1.2f);
+                        }
+                    }
+                }
             }
 
             for (GameHooks hook : hooks) {
@@ -832,6 +992,7 @@ public final class GameManager {
             case DETECTIVE -> NamedTextColor.AQUA;
             case DOCTOR -> NamedTextColor.GREEN;
             case SCIENTIST -> NamedTextColor.DARK_AQUA;
+            case TRACKER -> NamedTextColor.LIGHT_PURPLE;
             case VIGILANTE -> NamedTextColor.GOLD;
             case INNOCENT -> NamedTextColor.WHITE;
         };
@@ -865,6 +1026,7 @@ public final class GameManager {
                 case DETECTIVE -> specialItems.giveInSlot9(player, specialItems.createDetectiveBook(settings.detectiveReveals()));
                 case DOCTOR -> specialItems.giveInSlot9(player, specialItems.createDoctorShieldItem());
                 case SCIENTIST -> specialItems.giveInSlot9(player, specialItems.createScientistVitalsItem());
+                case TRACKER -> specialItems.giveInSlot9(player, specialItems.createTrackerItem(settings.trackerDurationSeconds(), settings.trackerCooldownSeconds()));
                 default -> {}
             }
         }
@@ -879,13 +1041,15 @@ public final class GameManager {
                 + ", " + s.doctorCount() + " doctor" + (s.doctorCount() == 1 ? "" : "s")
                 + " (" + s.doctorShields() + " shields)"
                 + ", " + s.scientistCount() + " scientist" + (s.scientistCount() == 1 ? "" : "s")
+                + ", " + s.trackerCount() + " tracker" + (s.trackerCount() == 1 ? "" : "s")
                 + (s.vigilanteCount() > 0 ? ", " + s.vigilanteCount() + " vigilante" + (s.vigilanteCount() == 1 ? "" : "s") + " (" + s.vigilanteFreeKills() + " free)" : "");
         broadcast(Component.text("=== Game Settings ===", NamedTextColor.GOLD));
         broadcast(Component.text(rolesLine, NamedTextColor.AQUA));
         broadcast(Component.text("Impostors: damage=" + String.format(java.util.Locale.ROOT, "%.2fx", s.killerDamageMultiplier())
                 + " | killer CD=" + formatCooldown(s.killerCooldownSeconds())
                 + " | Lights Out=" + (s.lightsOutSeconds() <= 0 ? "off" : s.lightsOutSeconds() + "s (1 team use)")
-                + " | Sneaky=" + s.sneakyDurationSeconds() + "s/" + s.sneakyCooldownSeconds() + "s", NamedTextColor.GRAY));
+                + " | Sneaky=" + s.sneakyDurationSeconds() + "s/" + s.sneakyCooldownSeconds() + "s"
+                + " | Tracker=" + s.trackerDurationSeconds() + "s/" + s.trackerCooldownSeconds() + "s", NamedTextColor.GRAY));
         broadcast(Component.text("Timers: grace=" + formatDuration(s.graceSeconds())
                 + " (" + (s.graceBlockAllDamage() ? "all dmg off" : "PvP off") + ")"
                 + " | innocent CD=" + formatDuration(s.innocentCountdownSeconds())
@@ -895,9 +1059,10 @@ public final class GameManager {
                 + " (" + (s.publicVoteMode() ? "public" : "anonymous") + ")", NamedTextColor.GRAY));
         broadcast(Component.text("Border: " + (int) s.borderStart() + " -> " + (int) s.borderEnd()
                 + " over " + formatDuration(s.borderShrinkSeconds())
+                + " | finalHunt=" + formatDuration(s.finalHuntSeconds())
+                + " | showdown=" + formatDuration(s.showdownSeconds())
                 + " | chat=" + (s.discussionChat() ? "discussion" : "off")
                 + " | voteVoice=" + (s.voteVoice() ? "on" : "muted")
-                + " | meetReveal=" + (s.meetingRevealAllowed() ? "on" : "off")
                 + " | meetFreeze=" + (s.meetingFreezeEnabled() ? "on" : "off")
                 + " | announce=" + (s.announceDeaths() ? "on" : "off"), NamedTextColor.GRAY));
         broadcast(Component.text("CombatLog=" + (s.combatLogKills() ? "on (" + s.combatTagSeconds() + "s)" : "off")
@@ -915,6 +1080,7 @@ public final class GameManager {
             case DETECTIVE -> "Right-click a player with your book to reveal their role.";
             case DOCTOR -> "Use your Barrier item or /shield to protect players.";
             case SCIENTIST -> "Use your clock item or /vitals to check vital signs.";
+            case TRACKER -> "Use your Tracker item to see live player coordinates.";
             case VIGILANTE -> "Eliminate impostors. You have " + settings.vigilanteFreeKills() + " free innocent kill(s).";
             case INNOCENT -> "Survive and uncover the impostors at meetings.";
         };
@@ -981,13 +1147,16 @@ public final class GameManager {
         if (impostorAbilities != null) {
             impostorAbilities.onPlayerQuit(player.getUniqueId());
         }
+        if (trackerMenu != null) {
+            trackerMenu.onPlayerQuit(player.getUniqueId());
+        }
         PlayerRecord record = records.get(player.getUniqueId());
         if (record == null) return;
 
         long now = System.currentTimeMillis();
         record.setDisconnected(true);
 
-        if (phase == GamePhase.SURVIVAL && settings.combatLogKills() && record.isAlive() && record.isInCombat(now)) {
+        if (phase.isCombatPhase() && settings.combatLogKills() && record.isAlive() && record.isInCombat(now)) {
             if (isAnnounceDeaths()) {
                 broadcast(Component.text(record.getName() + " logged out in combat and died ("
                         + record.getRole().getTeamLabel() + ").", NamedTextColor.RED));
@@ -1084,6 +1253,8 @@ public final class GameManager {
                 testMode ? config.getTestMeetingIntervalSeconds() : config.getMeetingIntervalMinutes() * 60L,
                 testMode ? config.getTestDiscussionSeconds() : config.getDiscussionSeconds(),
                 testMode ? config.getTestVoteSeconds() : config.getVoteSeconds(),
+                testMode ? config.getTestFinalHuntSeconds() : config.getFinalHuntMinutes() * 60L,
+                testMode ? config.getTestShowdownSeconds() : config.getShowdownSeconds(),
                 config.getBorderStart(),
                 config.getBorderEnd(),
                 config.getBorderShrinkMinutes() * 60L,
@@ -1094,12 +1265,15 @@ public final class GameManager {
                 config.getDetectiveCount(),
                 config.getDoctorCount(),
                 config.getScientistCount(),
+                config.getTrackerCount(),
                 config.getVigilanteCount(),
                 config.getDetectiveReveals(),
                 config.getDoctorShields(),
                 config.getVigilanteKills(),
                 config.getSneakyDurationSeconds(),
                 config.getSneakyCooldownSeconds(),
+                config.getTrackerDurationSeconds(),
+                config.getTrackerCooldownSeconds(),
                 config.getLightsOutSeconds(),
                 config.getKillerDamageMultiplier(),
                 config.getGraceBlockMode() == PluginConfig.GraceBlockMode.ALL,
@@ -1110,7 +1284,6 @@ public final class GameManager {
                 config.getVoteMode() == PluginConfig.VoteMode.PUBLIC,
                 config.isMeetingDisconnectKills(),
                 config.isCombatLogKills(),
-                config.isMeetingRevealAllowed(),
                 config.isMeetingFreezeEnabled(),
                 config.isNetherEnabled(),
                 config.isEndEnabled()
@@ -1128,6 +1301,8 @@ public final class GameManager {
                 row.meetingIntervalMinutes() * 60L,
                 row.discussionSeconds(),
                 row.voteSeconds(),
+                AutoConfigTable.SHARED_FINAL_HUNT_MINUTES * 60L,
+                AutoConfigTable.SHARED_SHOWDOWN_SECONDS,
                 row.borderStart(),
                 row.borderEnd(),
                 row.borderShrinkMinutes() * 60L,
@@ -1138,12 +1313,15 @@ public final class GameManager {
                 row.detectives(),
                 row.doctors(),
                 row.scientists(),
-                AutoConfigTable.SHARED_VIGILANTE,
+                row.trackers(),
+                row.vigilantes(),
                 row.reveals(),
                 row.shields(),
                 config.getVigilanteKills(),
                 AutoConfigTable.SHARED_SNEAKY_DURATION_SECONDS,
                 AutoConfigTable.SHARED_SNEAKY_COOLDOWN_SECONDS,
+                AutoConfigTable.SHARED_TRACKER_DURATION_SECONDS,
+                AutoConfigTable.SHARED_TRACKER_COOLDOWN_SECONDS,
                 AutoConfigTable.SHARED_LIGHTS_OUT_SECONDS,
                 AutoConfigTable.SHARED_KILLER_DAMAGE_MULTIPLIER,
                 config.getGraceBlockMode() == PluginConfig.GraceBlockMode.ALL,
@@ -1154,7 +1332,6 @@ public final class GameManager {
                 config.getVoteMode() == PluginConfig.VoteMode.PUBLIC,
                 config.isMeetingDisconnectKills(),
                 config.isCombatLogKills(),
-                config.isMeetingRevealAllowed(),
                 config.isMeetingFreezeEnabled(),
                 config.isNetherEnabled(),
                 config.isEndEnabled()

@@ -1,6 +1,5 @@
 package dev.riberii.mafia.game;
 
-import dev.riberii.mafia.core.GameSettings;
 import dev.riberii.mafia.core.PlayerRecord;
 import dev.riberii.mafia.core.Role;
 import net.kyori.adventure.text.Component;
@@ -37,8 +36,8 @@ import java.util.UUID;
 /**
  * Handles detective notebook reveals: private TextDisplay above the target's head
  * visible only to the revealing detective while the target remains alive.
- * - Shows exact impostor type (Killer, Mafia Boss, or Sneaky Murderer).
- * - Blocked during meetings when {@code meetingRevealAllowed} is false.
+ * - Shows exact impostor type (Killer, Mafia Boss, or Sneaky Murderer) and Tracker.
+ * - Always blocked during meetings ("N/A", consumes nothing).
  * - Hidden while the target is invisible (Sneaky Murderer Shadow Cloak) and restored afterward.
  */
 public final class RevealManager implements Listener, GameHooks {
@@ -106,10 +105,9 @@ public final class RevealManager implements Listener, GameHooks {
 
         if (detective.getUniqueId().equals(target.getUniqueId())) return;
 
-        // Block reveals during meetings when meeting-reveal is off (do not consume reveal)
-        GameSettings settings = gameManager.getSettings();
-        if (gameManager.getPhase().isMeeting() && (settings == null || !settings.meetingRevealAllowed())) {
-            detective.sendMessage(Component.text("Reveals are disabled during meetings.", NamedTextColor.RED));
+        // Always block reveals during meetings (do not consume reveal)
+        if (gameManager.getPhase().isMeeting()) {
+            detective.sendMessage(Component.text("N/A", NamedTextColor.RED));
             return;
         }
 
@@ -277,6 +275,7 @@ public final class RevealManager implements Listener, GameHooks {
             case DETECTIVE -> Component.text("DETECTIVE", NamedTextColor.AQUA, TextDecoration.BOLD);
             case DOCTOR -> Component.text("DOCTOR", NamedTextColor.GREEN, TextDecoration.BOLD);
             case SCIENTIST -> Component.text("SCIENTIST", NamedTextColor.DARK_AQUA, TextDecoration.BOLD);
+            case TRACKER -> Component.text("Tracker", NamedTextColor.LIGHT_PURPLE, TextDecoration.BOLD);
             case VIGILANTE -> Component.text("VIGILANTE", NamedTextColor.GOLD, TextDecoration.BOLD);
             case INNOCENT -> Component.text("INNOCENT", NamedTextColor.WHITE, TextDecoration.BOLD);
         };

@@ -31,13 +31,13 @@ public final class HandbookManager implements CommandExecutor, Listener {
 
     private static final List<String> PAGES = List.of(
             "Minecraft Mafia\n\nWelcome to hardcore survival Mafia! Everyone plays normal survival: gather, craft, build, and fight inside a shrinking border.\n\nA few secret impostors hide among the group. Uncover them before they take over!",
-            "Impostor Team\n\nImpostors hit a bit harder and usually have no kill cooldown. They share a one-time Lights Out ability that briefly blinds innocents.\n\n- Killer: standard impostor.\n- Mafia Boss: has a compass pointing toward the nearest living impostor.",
+            "Impostor Team\n\nImpostors hit a bit harder and usually have no kill cooldown. They share a one-time Lights Out ability that briefly blinds innocents.\n\n- Killer: standard impostor.\n- Mafia Boss: has a compass showing distance and pointing to a living impostor (right-click to cycle targets).",
             "Impostor Team (cont.)\n\n- Sneaky Murderer: has a cloak that makes them completely invisible for a short while, then goes on cooldown. Fighting breaks invisibility instantly!\n\nPublic death messages never reveal which type died.",
-            "Innocent Team\n\n- Innocent: no special item. Survive and find the impostors.\n- Detective: gets a notebook with a few reveals. Right-click a living player to see their exact role privately (outside meetings by default).",
-            "Innocent Team (cont.)\n\n- Doctor: gets a Protector item (/shield) to secretly shield players. Protected players aren't told unless saved.\n- Scientist: gets a Vital Signs clock (/vitals) showing only who is alive or dead.",
+            "Innocent Team\n\n- Innocent: no special item. Survive and find the impostors.\n- Detective: gets a notebook with a few reveals. Right-click a living player to see their exact role privately (outside meetings).",
+            "Innocent Team (cont.)\n\n- Doctor: gets a Protector item (/shield) to secretly shield players. Protected players aren't told unless saved.\n- Scientist: gets a Vital Signs clock (/vitals) showing only who is alive or dead.\n- Tracker: pick a living player to see their live location briefly (warns them!).",
             "Combat & Death\n\n- There is a short grace period at the start with no damage.\n- If an innocent kills another innocent, they get a short countdown before dying.\n- Logging out mid-fight will kill you automatically.",
-            "Meetings & Voting\n\nEveryone living gathers on the spawn platform and cannot leave until the meeting ends.\n- Use /vote to choose a player or Skip.\n- Votes are usually public after closing.\n- The top choice is struck by lightning.",
-            "Hotbar & Winning\n\n- Slot 7: Boss Compass or Shadow Cloak.\n- Slot 8: Your private role handbook.\n- Slot 9: Role item or Lights Out.\n\nTown wins when every impostor dies. Impostors win when they equal or outnumber innocents!"
+            "Meetings & Voting\n\nEveryone living gathers on the spawn platform and cannot leave until the meeting ends. Role items cannot be used during meetings.\n- Use /vote to choose a player or Skip.\n- Votes are usually public after closing.\n- The top choice is struck by lightning.",
+            "Endgame & Winning\n\nWhen the border finishes shrinking, a short Final Hunt begins (no more meetings), followed by a Final Showdown on the platform. If time runs out, innocents win!\n\nSlot 7: Boss Compass / Cloak\nSlot 8: Role Handbook\nSlot 9: Role item / Lights Out"
     );
 
     public HandbookManager(JavaPlugin plugin, GameManager gameManager) {

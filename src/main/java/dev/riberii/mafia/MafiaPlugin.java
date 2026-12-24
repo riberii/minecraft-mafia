@@ -18,6 +18,7 @@ import dev.riberii.mafia.ui.ChatGuard;
 import dev.riberii.mafia.ui.CountdownDisplay;
 import dev.riberii.mafia.ui.DoctorShieldMenu;
 import dev.riberii.mafia.ui.ScoreboardAndTabManager;
+import dev.riberii.mafia.ui.TrackerMenu;
 import dev.riberii.mafia.ui.VitalSignsMenu;
 import dev.riberii.mafia.ui.VoteMenu;
 import dev.riberii.mafia.ui.VoteResultsMenu;
@@ -37,6 +38,8 @@ public final class MafiaPlugin extends JavaPlugin implements Listener {
     private PluginConfig pluginConfig;
     private GameManager gameManager;
     private SuspendedOpsManager suspendedOpsManager;
+    private ImpostorAbilityManager impostorAbilities;
+    private TrackerMenu trackerMenu;
     private VoiceBridge voiceBridge = VoiceBridge.noop();
 
     @Override
@@ -51,7 +54,7 @@ public final class MafiaPlugin extends JavaPlugin implements Listener {
         this.suspendedOpsManager = new SuspendedOpsManager(this, gameManager);
 
         platformManager.setConfinementChecks(
-                () -> gameManager.isMeetingFreezeActive(),
+                () -> gameManager.isPlatformConfinedActive(),
                 player -> gameManager.isAliveParticipant(player.getUniqueId())
         );
 
@@ -59,9 +62,10 @@ public final class MafiaPlugin extends JavaPlugin implements Listener {
 
         CombatListener combatListener = new CombatListener(this, gameManager);
         RevealManager revealManager = new RevealManager(this, gameManager, detectiveBookKey);
-        ImpostorAbilityManager impostorAbilities = new ImpostorAbilityManager(this, gameManager, specialItems, revealManager);
+        this.impostorAbilities = new ImpostorAbilityManager(this, gameManager, specialItems, revealManager);
         DoctorShieldMenu shieldMenu = new DoctorShieldMenu(this, gameManager);
         VitalSignsMenu vitalsMenu = new VitalSignsMenu(gameManager);
+        this.trackerMenu = new TrackerMenu(this, gameManager);
         CountdownDisplay countdownDisplay = new CountdownDisplay(gameManager);
         VoteMenu voteMenu = new VoteMenu(this, gameManager);
         VoteResultsMenu voteResultsMenu = new VoteResultsMenu(gameManager);
@@ -72,16 +76,24 @@ public final class MafiaPlugin extends JavaPlugin implements Listener {
         WorldGenManager worldGenManager = new WorldGenManager(this, pluginConfig, gameManager, platformManager, handbookManager);
 
         combatListener.setImpostorAbilities(impostorAbilities);
+        trackerMenu.setImpostorAbilities(impostorAbilities);
         gameManager.setImpostorAbilities(impostorAbilities);
+        gameManager.setTrackerMenu(trackerMenu);
 
+        specialItems.setMeetingBlockedCheck(() -> gameManager.getPhase().isMeeting());
         specialItems.setOnDoctorShieldUse(shieldMenu::openFor);
         specialItems.setOnScientistVitalsUse(vitalsMenu::openFor);
+        specialItems.setOnTrackerUse(trackerMenu::openFor);
+        specialItems.setOnBossCompassUse(impostorAbilities::tryCycleBossCompass);
         specialItems.setOnSneakyInvisUse(impostorAbilities::tryActivateSneakyInvis);
         specialItems.setOnLightsOutUse(impostorAbilities::tryActivateLightsOut);
 
         gameManager.setVoteResultsMenu(voteResultsMenu);
         gameManager.addHook(revealManager);
         gameManager.addHook(impostorAbilities);
+        gameManager.addHook(shieldMenu);
+        gameManager.addHook(vitalsMenu);
+        gameManager.addHook(trackerMenu);
         gameManager.addHook(countdownDisplay);
         gameManager.addHook(voteMenu);
         gameManager.addHook(scoreboardAndTab);
@@ -92,6 +104,7 @@ public final class MafiaPlugin extends JavaPlugin implements Listener {
         pm.registerEvents(revealManager, this);
         pm.registerEvents(shieldMenu, this);
         pm.registerEvents(vitalsMenu, this);
+        pm.registerEvents(trackerMenu, this);
         pm.registerEvents(voteMenu, this);
         pm.registerEvents(voteResultsMenu, this);
         pm.registerEvents(chatGuard, this);
@@ -141,6 +154,12 @@ public final class MafiaPlugin extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        if (trackerMenu != null) {
+            trackerMenu.shutdown();
+        }
+        if (impostorAbilities != null) {
+            impostorAbilities.shutdown();
+        }
         if (gameManager != null) {
             gameManager.shutdown();
         }

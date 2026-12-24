@@ -11,8 +11,8 @@ For the player-facing rules book, see [HANDBOOK.md](HANDBOOK.md) (also distribut
 
 1. Copy `build/libs/minecraft-mafia-1.0.0.jar` into `plugins/`.
 2. *(Recommended)* Install **Simple Voice Chat** (open UDP port `24454`). Runs cleanly without it.
-3. Start the server once to generate `plugins/MinecraftMafia/config.yml` (`config-version: 6`).
-   - Existing older configs are **automatically backed up** to `config.yml.bak-v<old>-<timestamp>` before migrating (`killer-cooldown` → `0`, `innocent-countdown` → `1m`, old `auto-tiers` replaced with 25-row `auto-table`, and new role/ability/meeting keys added).
+3. Start the server once to generate `plugins/MinecraftMafia/config.yml` (`config-version: 7`).
+   - Existing older configs are **automatically backed up** to `config.yml.bak-v<old>-<timestamp>` before migrating (removes deprecated `meeting-reveal`, adds `tracker` & `vigilante` to `auto-table` while preserving user edits, and adds Tracker & endgame timer keys).
 4. Grant moderators `mafia.admin` (op by default).
 
 > **Op Safety:** Alive participants lose op temporarily (saved to `suspended-ops.yml` for crash safety) and cannot run `/mafia`. Op is restored on death, `/mafia stop`, shutdown, or next startup. Spectators keep op; console can always moderate.
@@ -29,49 +29,50 @@ For the player-facing rules book, see [HANDBOOK.md](HANDBOOK.md) (also distribut
 ### Shared Auto Values
 - Killer cooldown: **`0` (No cooldown)**
 - Innocent countdown: **`1` minute** (default for all modes)
-- Vigilante: **`0`**
 - Lights Out: **`15s`** (single team use per game)
 - Sneaky Murderer: **`20s` duration / `180s` cooldown**
+- Tracker: **`10s` duration / `90s` cooldown**
+- Final Hunt / Final Showdown: **`3m` / `60s`**
 - Impostor damage multiplier: **`1.25x`**
 - Combat tag and toggles stay as currently configured.
 
 ### Complete Auto Table (`auto-table.<6..30>`)
 
-| Players | Impostors | Normal | Sneaky | Det | Doc | Sci | Reveals | Shields | Border start | Border end | Shrink min | Grace min | Meet every min | Discuss s | Vote s |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 6 | 2 | 1 | 0 | 1 | 1 | 0 | 1 | 1 | 150 | 30 | 20 | 3 | 6 | 60 | 30 |
-| 7 | 2 | 1 | 0 | 1 | 1 | 0 | 1 | 1 | 164 | 32 | 21 | 3 | 6 | 65 | 30 |
-| 8 | 2 | 1 | 0 | 1 | 1 | 1 | 1 | 1 | 178 | 34 | 22 | 3 | 6 | 70 | 30 |
-| 9 | 3 | 1 | 1 | 1 | 1 | 1 | 2 | 1 | 192 | 36 | 23 | 3 | 6 | 75 | 30 |
-| 10 | 3 | 1 | 1 | 1 | 1 | 1 | 2 | 2 | 206 | 38 | 24 | 3 | 6 | 80 | 30 |
-| 11 | 3 | 1 | 1 | 1 | 1 | 1 | 2 | 2 | 220 | 40 | 25 | 3 | 7 | 85 | 30 |
-| 12 | 4 | 2 | 1 | 2 | 1 | 1 | 2 | 2 | 234 | 42 | 26 | 4 | 7 | 90 | 30 |
-| 13 | 4 | 2 | 1 | 2 | 1 | 1 | 2 | 2 | 248 | 44 | 27 | 4 | 7 | 95 | 45 |
-| 14 | 4 | 2 | 1 | 2 | 2 | 1 | 2 | 2 | 262 | 46 | 28 | 4 | 7 | 100 | 45 |
-| 15 | 4 | 2 | 1 | 2 | 2 | 1 | 2 | 2 | 276 | 48 | 29 | 4 | 7 | 105 | 45 |
-| 16 | 5 | 2 | 2 | 2 | 2 | 1 | 2 | 2 | 290 | 50 | 30 | 4 | 7 | 110 | 45 |
-| 17 | 5 | 2 | 2 | 2 | 2 | 1 | 2 | 2 | 304 | 52 | 31 | 4 | 7 | 115 | 45 |
-| 18 | 5 | 2 | 2 | 2 | 2 | 1 | 2 | 2 | 318 | 54 | 32 | 4 | 8 | 120 | 45 |
-| 19 | 6 | 3 | 2 | 2 | 2 | 1 | 2 | 2 | 332 | 56 | 33 | 4 | 8 | 125 | 45 |
-| 20 | 6 | 3 | 2 | 3 | 2 | 1 | 2 | 2 | 346 | 58 | 34 | 4 | 8 | 130 | 45 |
-| 21 | 6 | 3 | 2 | 3 | 2 | 1 | 2 | 2 | 360 | 60 | 35 | 5 | 8 | 135 | 45 |
-| 22 | 6 | 3 | 2 | 3 | 2 | 2 | 2 | 2 | 374 | 62 | 36 | 5 | 8 | 140 | 45 |
-| 23 | 7 | 3 | 3 | 3 | 2 | 2 | 2 | 2 | 388 | 64 | 37 | 5 | 8 | 145 | 45 |
-| 24 | 7 | 3 | 3 | 3 | 3 | 2 | 2 | 2 | 402 | 66 | 38 | 5 | 8 | 150 | 45 |
-| 25 | 7 | 3 | 3 | 3 | 3 | 2 | 2 | 2 | 416 | 68 | 39 | 5 | 9 | 155 | 45 |
-| 26 | 7 | 3 | 3 | 3 | 3 | 2 | 2 | 2 | 430 | 70 | 40 | 5 | 9 | 160 | 45 |
-| 27 | 8 | 4 | 3 | 3 | 3 | 2 | 2 | 2 | 444 | 72 | 41 | 5 | 9 | 165 | 45 |
-| 28 | 8 | 4 | 3 | 3 | 3 | 2 | 2 | 2 | 458 | 74 | 42 | 5 | 9 | 170 | 45 |
-| 29 | 8 | 4 | 3 | 3 | 3 | 2 | 2 | 2 | 472 | 76 | 43 | 5 | 9 | 175 | 45 |
-| 30 | 8 | 4 | 3 | 3 | 3 | 2 | 2 | 2 | 486 | 78 | 44 | 5 | 9 | 180 | 45 |
+| Players | Impostors | Normal | Sneaky | Det | Doc | Sci | Track | Vig | Reveals | Shields | Border start | Border end | Shrink min | Grace min | Meet every min | Discuss s | Vote s |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 6 | 2 | 1 | 0 | 1 | 1 | 0 | 0 | 0 | 1 | 1 | 150 | 30 | 20 | 3 | 6 | 60 | 30 |
+| 7 | 2 | 1 | 0 | 1 | 1 | 0 | 0 | 0 | 1 | 1 | 164 | 32 | 21 | 3 | 6 | 65 | 30 |
+| 8 | 2 | 1 | 0 | 1 | 1 | 1 | 1 | 0 | 1 | 1 | 178 | 34 | 22 | 3 | 6 | 70 | 30 |
+| 9 | 3 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 2 | 1 | 192 | 36 | 23 | 3 | 6 | 75 | 30 |
+| 10 | 3 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 2 | 2 | 206 | 38 | 24 | 3 | 6 | 80 | 30 |
+| 11 | 3 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 2 | 2 | 220 | 40 | 25 | 3 | 7 | 85 | 30 |
+| 12 | 4 | 2 | 1 | 2 | 1 | 1 | 1 | 1 | 2 | 2 | 234 | 42 | 26 | 4 | 7 | 90 | 30 |
+| 13 | 4 | 2 | 1 | 2 | 1 | 1 | 1 | 1 | 2 | 2 | 248 | 44 | 27 | 4 | 7 | 95 | 45 |
+| 14 | 4 | 2 | 1 | 2 | 2 | 1 | 1 | 1 | 2 | 2 | 262 | 46 | 28 | 4 | 7 | 100 | 45 |
+| 15 | 4 | 2 | 1 | 2 | 2 | 1 | 1 | 1 | 2 | 2 | 276 | 48 | 29 | 4 | 7 | 105 | 45 |
+| 16 | 5 | 2 | 2 | 2 | 2 | 1 | 1 | 1 | 2 | 2 | 290 | 50 | 30 | 4 | 7 | 110 | 45 |
+| 17 | 5 | 2 | 2 | 2 | 2 | 1 | 1 | 1 | 2 | 2 | 304 | 52 | 31 | 4 | 7 | 115 | 45 |
+| 18 | 5 | 2 | 2 | 2 | 2 | 1 | 2 | 1 | 2 | 2 | 318 | 54 | 32 | 4 | 8 | 120 | 45 |
+| 19 | 6 | 3 | 2 | 2 | 2 | 1 | 2 | 1 | 2 | 2 | 332 | 56 | 33 | 4 | 8 | 125 | 45 |
+| 20 | 6 | 3 | 2 | 3 | 2 | 1 | 2 | 2 | 2 | 2 | 346 | 58 | 34 | 4 | 8 | 130 | 45 |
+| 21 | 6 | 3 | 2 | 3 | 2 | 1 | 2 | 2 | 2 | 2 | 360 | 60 | 35 | 5 | 8 | 135 | 45 |
+| 22 | 6 | 3 | 2 | 3 | 2 | 2 | 2 | 2 | 2 | 2 | 374 | 62 | 36 | 5 | 8 | 140 | 45 |
+| 23 | 7 | 3 | 3 | 3 | 2 | 2 | 2 | 2 | 2 | 2 | 388 | 64 | 37 | 5 | 8 | 145 | 45 |
+| 24 | 7 | 3 | 3 | 3 | 3 | 2 | 2 | 2 | 2 | 2 | 402 | 66 | 38 | 5 | 8 | 150 | 45 |
+| 25 | 7 | 3 | 3 | 3 | 3 | 2 | 2 | 2 | 2 | 2 | 416 | 68 | 39 | 5 | 9 | 155 | 45 |
+| 26 | 7 | 3 | 3 | 3 | 3 | 2 | 2 | 2 | 2 | 2 | 430 | 70 | 40 | 5 | 9 | 160 | 45 |
+| 27 | 8 | 4 | 3 | 3 | 3 | 2 | 2 | 2 | 2 | 2 | 444 | 72 | 41 | 5 | 9 | 165 | 45 |
+| 28 | 8 | 4 | 3 | 3 | 3 | 2 | 2 | 2 | 2 | 2 | 458 | 74 | 42 | 5 | 9 | 170 | 45 |
+| 29 | 8 | 4 | 3 | 3 | 3 | 2 | 2 | 2 | 2 | 2 | 472 | 76 | 43 | 5 | 9 | 175 | 45 |
+| 30 | 8 | 4 | 3 | 3 | 3 | 2 | 2 | 2 | 2 | 2 | 486 | 78 | 44 | 5 | 9 | 180 | 45 |
 
 *(Every row has `boss = 1` included inside `Impostors`.)*
 
 ---
 
-## 3. Experimental Role: Vigilante *(Manual Only)*
+## 3. Experimental Role: Vigilante *(Now Active in Auto)*
 
-> **Experimental:** Excluded from `/mafia start auto`, the in-game handbook, and `HANDBOOK.md`. Set manually via `/mafia role vigilante <count>` (default `0`).
+> **Note:** Still omitted from the player-facing `/handbook` and `HANDBOOK.md`. In auto mode: `0` (6–8), `1` (9–19), `2` (20–30). Editable per row in `auto-table.<count>` and manually via `/mafia role vigilante <count>` (default `0`).
 
 - Counts as **innocent**.
 - Can kill `vigilante-kills` innocent player(s) (default `1`, `/mafia vigilantekills <n>`) without triggering the innocent countdown. Shield pops count as a kill.
@@ -98,10 +99,12 @@ For the player-facing rules book, see [HANDBOOK.md](HANDBOOK.md) (also distribut
 | `/mafia role detective <n>` | Detective count. | `2` |
 | `/mafia role doctor <n>` | Doctor count (uses `BARRIER` Protector item). | `1` |
 | `/mafia role scientist <n>` | Scientist count. | `1` |
-| `/mafia role vigilante <n>` | Vigilante count *(experimental)*. | `0` |
+| `/mafia role tracker <n>` | Tracker count. | `1` |
+| `/mafia role vigilante <n>` | Vigilante count. | `0` |
 | `/mafia reveals <n>` | Detective Notebook reveals per game. | `2` |
 | `/mafia shields <n>` | Independent shields per doctor. | `2` |
-| `/mafia vigilantekills <n>` | Free innocent kills for Vigilante *(experimental)*. | `1` |
+| `/mafia vigilantekills <n>` | Free innocent kills for Vigilante. | `1` |
+| `/mafia tracker <duration\|cooldown> <s>` | Tracker live duration / cooldown. | `10s / 90s` |
 | `/mafia sneaky <duration\|cooldown> <s>` | Shadow Cloak invisibility duration / cooldown. | `20s / 180s` |
 | `/mafia lightsout <s>` | Lights Out blindness duration (`0` disables). | `15s` |
 | `/mafia killerdamage <1.0-2.0>` | Impostor damage multiplier (melee + own projectiles vs players). | `1.25` |
@@ -116,16 +119,16 @@ For the player-facing rules book, see [HANDBOOK.md](HANDBOOK.md) (also distribut
 | `/mafia grace <pvp\|all>` / `grace time <min>` | Grace damage mode / duration. | `all / 10m` |
 | `/mafia meeting <min\|now>` | Meeting interval, or call a meeting immediately. | `60m` |
 | `/mafia discussion <s>` / `votetime <s>` | Discussion / voting lengths (min `5s`). | `180s / 45s` |
+| `/mafia finalhunt <min>` / `showdown <s>` | Post-border Final Hunt / Final Showdown durations. | `3m / 60s` |
 | `/mafia votemode <public\|anonymous>` | Public results menu + 10s floating text vs counts only. | `public` |
 | `/mafia votevoice <on\|off>` | Living voice chat during voting. | `on` |
-| `/mafia meetingreveal <on\|off>` | Allow detective reveals during meetings. | `off` |
-| `/mafia meetingfreeze <on\|off>` | Confine living players to the meeting platform. | `on` |
+| `/mafia meetingfreeze <on\|off>` | Confine living players to the meeting platform during meetings (Final Showdown always confines). | `on` |
 | `/mafia meetingdc <on\|off>` | Kill players who disconnect during a meeting. | `off` |
 | `/mafia shieldpop <teleport\|stay>` | Meeting countdown shield pop behavior. | `teleport` |
 | `/mafia announce <on\|off>` | Public death/role announcements (always `killer`/`innocent`). | `off` |
 | `/mafia chat <on\|off>` | Living text chat during discussion only. | `on` |
 | `/mafia dimension <nether\|end> <on\|off>` | Toggle Nether/End portals (linked to game world dimensions). | `off / off` |
-| `/mafia testtimer <grace\|cooldown\|countdown\|meeting\|discussion\|vote> <s>` | Edit test-mode timers. | `15/0/30/60/30/20` |
+| `/mafia testtimer <grace\|cooldown\|countdown\|meeting\|discussion\|vote\|finalhunt\|showdown> <s>` | Edit test-mode timers. | `15/0/30/60/30/20/30/20` |
 
 ### World, Border, Spawn, Sounds & Presets
 | Command | Description | Default |
@@ -155,8 +158,9 @@ For the player-facing rules book, see [HANDBOOK.md](HANDBOOK.md) (also distribut
 
 ## 6. Hotbar Slots & Key Details
 
-- **Slot 7 (index `6`):** Boss Compass (`COMPASS`) or Sneaky Shadow Cloak (`PHANTOM_MEMBRANE`).
-- **Slot 8 (index `7`):** Private Role Handbook (`WRITTEN_BOOK`).
-- **Slot 9 (index `8`):** Detective Notebook (`WRITABLE_BOOK`), Doctor Protector (`BARRIER`), Scientist Vital Signs (`CLOCK`), or Lights Out (`ECHO_SHARD`).
+- **Slot 7 (index `6`):** Boss Compass (`COMPASS`, shows distance & right-click cycles targets) or Sneaky Shadow Cloak (`PHANTOM_MEMBRANE`).
+- **Slot 8 (index `7`):** Private Role Handbook (`WRITTEN_BOOK`, stays readable during meetings).
+- **Slot 9 (index `8`):** Detective Notebook (`WRITABLE_BOOK`), Doctor Protector (`BARRIER`), Scientist Vital Signs (`CLOCK`), Tracker (`RECOVERY_COMPASS`), or Lights Out (`ECHO_SHARD`).
+- All non-handbook role items are **always blocked during meetings** (`"N/A"`, consume nothing), and open role menus close when a meeting begins.
 - All protected items cannot be dropped, stored in containers, framed, placed on armor stands, or dropped on death. Detective Notebook cannot be signed.
-- Detective reveals show exact impostor type (`KILLER`, `MAFIA BOSS`, `SNEAKY MURDERER`) while target is alive (hidden during Sneaky invisibility). Public death announcements still say only `killer`.
+- Detective reveals show exact role (`KILLER`, `MAFIA BOSS`, `SNEAKY MURDERER`, `Tracker`, etc.) while target is alive (hidden during Sneaky invisibility). Public death announcements still say only `killer`.

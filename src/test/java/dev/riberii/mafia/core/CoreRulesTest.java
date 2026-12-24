@@ -30,11 +30,20 @@ class CoreRulesTest {
                     row.detectives(),
                     row.doctors(),
                     row.scientists(),
-                    AutoConfigTable.SHARED_VIGILANTE,
+                    row.trackers(),
+                    row.vigilantes(),
                     AutoConfigTable.MIN_AUTO_PLAYERS,
                     AutoConfigTable.MAX_AUTO_PLAYERS
             );
             assertTrue(res.valid(), "Auto row " + count + " failed validation: " + res.errorMessage());
+
+            // Verify exact default tracker distribution: 0 (6-7), 1 (8-17), 2 (18-30)
+            int expectedTrackers = count <= 7 ? 0 : (count <= 17 ? 1 : 2);
+            assertEquals(expectedTrackers, row.trackers(), "Unexpected tracker count for " + count);
+
+            // Verify exact default vigilante distribution: 0 (6-8), 1 (9-19), 2 (20-30)
+            int expectedVigilantes = count <= 8 ? 0 : (count <= 19 ? 1 : 2);
+            assertEquals(expectedVigilantes, row.vigilantes(), "Unexpected vigilante count for " + count);
         }
         assertTrue(AutoConfigTable.select(5, AutoConfigTable.DEFAULT_TABLE).isEmpty());
         assertTrue(AutoConfigTable.select(31, AutoConfigTable.DEFAULT_TABLE).isEmpty());
@@ -202,7 +211,12 @@ class CoreRulesTest {
         assertEquals(7, copiedMeeting);
         assertNotEquals(copiedMeeting, editedMeeting);
         assertEquals(0, AutoConfigTable.SHARED_KILLER_COOLDOWN_MINUTES);
-        assertEquals(0, AutoConfigTable.SHARED_VIGILANTE);
+        assertEquals(1, row12.trackers());
+        assertEquals(1, row12.vigilantes());
+        assertEquals(10, AutoConfigTable.SHARED_TRACKER_DURATION_SECONDS);
+        assertEquals(90, AutoConfigTable.SHARED_TRACKER_COOLDOWN_SECONDS);
+        assertEquals(3, AutoConfigTable.SHARED_FINAL_HUNT_MINUTES);
+        assertEquals(60, AutoConfigTable.SHARED_SHOWDOWN_SECONDS);
         assertEquals(15, AutoConfigTable.SHARED_LIGHTS_OUT_SECONDS);
         assertEquals(20, AutoConfigTable.SHARED_SNEAKY_DURATION_SECONDS);
         assertEquals(180, AutoConfigTable.SHARED_SNEAKY_COOLDOWN_SECONDS);
@@ -283,5 +297,168 @@ class CoreRulesTest {
         // Impostors are immune to Lights Out blindness
         sneaky.applyLightsOutBlindness(1_000L, 15_000L);
         assertFalse(sneaky.isLightsOutBlinded(5_000L));
+    }
+
+    @Test
+    void trackerRulesHandlePhaseBlockingCooldownInvisibleTargetAndExpiration() {
+        TrackerRules rules = new TrackerRules();
+        UUID target = UUID.randomUUID();
+        long durMs = 10_000L;
+        long cdMs = 90_000L;
+
+        // Blocked during grace and meetings
+        assertEquals(TrackerRules.StartResult.BLOCKED_PHASE,
+                rules.tryStart(GamePhase.GRACE, target, true, true, false, 1_000L, durMs, cdMs));
+        assertEquals(TrackerRules.StartResult.BLOCKED_PHASE,
+                rules.tryStart(GamePhase.DISCUSSION, target, true, true, false, 1_000L, durMs, cdMs));
+        assertEquals(TrackerRules.StartResult.BLOCKED_PHASE,
+                rules.tryStart(GamePhase.VOTE, target, true, true, false, 1_000L, durMs, cdMs));
+        assertFalse(rules.isOnCooldown(1_000L));
+
+        // Invisible target at click -> SIGNAL_LOST and NO cooldown started
+        assertEquals(TrackerRules.StartResult.SIGNAL_LOST,
+                rules.tryStart(GamePhase.SURVIVAL, target, true, true, true, 1_000L, durMs, cdMs));
+        assertFalse(rules.isOnCooldown(1_000L));
+        assertFalse(rules.isTrackingActive());
+
+        // Allowed during SURVIVAL, starts cooldown immediately
+        assertEquals(TrackerRules.StartResult.STARTED,
+                rules.tryStart(GamePhase.SURVIVAL, target, true, true, false, 1_000L, durMs, cdMs));
+        assertTrue(rules.isTrackingActive());
+        assertTrue(rules.isOnCooldown(2_000L));
+        assertEquals(89_000L, rules.getRemainingCooldownMs(2_000L));
+
+        // Cannot start again while on cooldown
+        assertEquals(TrackerRules.StartResult.ON_COOLDOWN,
+                rules.tryStart(GamePhase.SURVIVAL, target, true, true, false, 5_000L, durMs, cdMs));
+
+        // Active tick + snapshot
+        assertEquals(TrackerRules.TickResult.ACTIVE, rules.evaluateTick(true, true, false, 5_000L));
+        rules.updateLastPosition(new TrackerRules.PositionSnapshot("Overworld", 10, 64, -20, 5_000L));
+        assertTrue(rules.getLastPosition().isPresent());
+
+        // Expire naturally -> EXPIRED_WITH_LAST_POS, caller reads snapshot then stops
+        assertEquals(TrackerRules.TickResult.EXPIRED_WITH_LAST_POS, rules.evaluateTick(true, true, false, 11_000L));
+        assertEquals(10, rules.getLastPosition().orElseThrow().x());
+        rules.stop();
+        assertFalse(rules.isTrackingActive());
+
+        // Allowed during FINAL_HUNT and FINAL_SHOWDOWN after cooldown
+        assertEquals(TrackerRules.StartResult.STARTED,
+                rules.tryStart(GamePhase.FINAL_HUNT, target, true, true, false, 100_000L, durMs, cdMs));
+        // Vanish mid-track -> TARGET_VANISHED, clears lastPosition so nothing from after vanishing is sent
+        rules.updateLastPosition(new TrackerRules.PositionSnapshot("Overworld", 50, 70, 50, 101_000L));
+        assertEquals(TrackerRules.TickResult.TARGET_VANISHED, rules.evaluateTick(true, true, true, 102_000L));
+        assertFalse(rules.isTrackingActive());
+        assertTrue(rules.getLastPosition().isEmpty());
+
+        // Target dies mid-track -> TARGET_LOST
+        assertEquals(TrackerRules.StartResult.STARTED,
+                rules.tryStart(GamePhase.FINAL_SHOWDOWN, target, true, true, false, 200_000L, durMs, cdMs));
+        assertEquals(TrackerRules.TickResult.TARGET_LOST, rules.evaluateTick(false, true, false, 201_000L));
+        assertFalse(rules.isTrackingActive());
+    }
+
+    @Test
+    void bossCompassCyclesTargetsAndFallsBackToNearestWhenTargetLost() {
+        UUID boss = UUID.randomUUID();
+        UUID t1 = UUID.randomUUID();
+        UUID t2 = UUID.randomUUID();
+        UUID t3 = UUID.randomUUID();
+        ImpostorRules.BossCompassState state = new ImpostorRules.BossCompassState();
+
+        // 0 targets
+        assertEquals(ImpostorRules.CycleStatus.NO_TARGETS,
+                state.cycleNext(boss, "world", 0, 64, 0, List.of()).status());
+
+        // 1 target
+        List<ImpostorRules.TargetCandidate> one = List.of(
+                new ImpostorRules.TargetCandidate(t1, "world", 10, 64, 0, true, true, true)
+        );
+        ImpostorRules.CycleResult single = state.cycleNext(boss, "world", 0, 64, 0, one);
+        assertEquals(ImpostorRules.CycleStatus.SINGLE_TARGET, single.status());
+        assertEquals(t1, single.target().uuid());
+
+        // 3 targets: t1 (10m), t2 (25m), t3 (40m)
+        List<ImpostorRules.TargetCandidate> three = List.of(
+                new ImpostorRules.TargetCandidate(t3, "world", 40, 64, 0, true, true, true),
+                new ImpostorRules.TargetCandidate(t1, "world", 10, 64, 0, true, true, true),
+                new ImpostorRules.TargetCandidate(t2, "world", 25, 64, 0, true, true, true)
+        );
+
+        // Default resolves to nearest (t1)
+        assertEquals(t1, state.resolveCurrent(boss, "world", 0, 64, 0, three).orElseThrow().candidate().uuid());
+
+        // Click 1 -> 2nd nearest (t2)
+        ImpostorRules.CycleResult c1 = state.cycleNext(boss, "world", 0, 64, 0, three);
+        assertEquals(ImpostorRules.CycleStatus.LOCKED_TARGET, c1.status());
+        assertEquals(t2, c1.target().uuid());
+        assertEquals(2, c1.indexOneBased());
+        assertEquals(3, c1.totalTargets());
+
+        // Locked target stays locked even if distances shift
+        List<ImpostorRules.TargetCandidate> moved = List.of(
+                new ImpostorRules.TargetCandidate(t3, "world", 5, 64, 0, true, true, true),
+                new ImpostorRules.TargetCandidate(t1, "world", 10, 64, 0, true, true, true),
+                new ImpostorRules.TargetCandidate(t2, "world", 60, 64, 0, true, true, true)
+        );
+        assertEquals(t2, state.resolveCurrent(boss, "world", 0, 64, 0, moved).orElseThrow().candidate().uuid());
+
+        // Click 2 -> 3rd in original cycle order (t3)
+        ImpostorRules.CycleResult c2 = state.cycleNext(boss, "world", 0, 64, 0, three);
+        assertEquals(ImpostorRules.CycleStatus.LOCKED_TARGET, c2.status());
+        assertEquals(t3, c2.target().uuid());
+        assertEquals(3, c2.indexOneBased());
+
+        // If locked target dies -> falls back to nearest (t1)
+        List<ImpostorRules.TargetCandidate> withoutT3 = List.of(
+                new ImpostorRules.TargetCandidate(t1, "world", 10, 64, 0, true, true, true),
+                new ImpostorRules.TargetCandidate(t2, "world", 25, 64, 0, true, true, true)
+        );
+        assertEquals(t1, state.resolveCurrent(boss, "world", 0, 64, 0, withoutT3).orElseThrow().candidate().uuid());
+        assertFalse(state.isLocked());
+
+        // Full cycle wrap-around back to nearest
+        assertEquals(t2, state.cycleNext(boss, "world", 0, 64, 0, three).target().uuid());
+        assertEquals(t3, state.cycleNext(boss, "world", 0, 64, 0, three).target().uuid());
+        ImpostorRules.CycleResult wrap = state.cycleNext(boss, "world", 0, 64, 0, three);
+        assertEquals(ImpostorRules.CycleStatus.NEAREST_MODE, wrap.status());
+        assertEquals(t1, wrap.target().uuid());
+    }
+
+    @Test
+    void endgameTransitionsAndMeetingBlockingWorkProperly() {
+        // Role items always blocked during meetings, allowed outside
+        assertTrue(EndgameRules.isRoleItemBlocked(GamePhase.DISCUSSION));
+        assertTrue(EndgameRules.isRoleItemBlocked(GamePhase.VOTE));
+        assertTrue(EndgameRules.isRoleItemBlocked(GamePhase.TALLY));
+        assertFalse(EndgameRules.isRoleItemBlocked(GamePhase.SURVIVAL));
+        assertFalse(EndgameRules.isRoleItemBlocked(GamePhase.FINAL_HUNT));
+        assertFalse(EndgameRules.isRoleItemBlocked(GamePhase.FINAL_SHOWDOWN));
+
+        // Border finishes during survival -> START_FINAL_HUNT -> START_FINAL_SHOWDOWN -> 3s grace -> TOWN_WIN
+        EndgameRules rules = new EndgameRules();
+        assertEquals(EndgameRules.EndgameAction.START_FINAL_HUNT, rules.onBorderFinished(GamePhase.SURVIVAL));
+        assertTrue(rules.areMeetingsDisabled());
+        assertEquals(EndgameRules.EndgameAction.NONE, rules.onBorderFinished(GamePhase.FINAL_HUNT));
+
+        assertEquals(EndgameRules.EndgameAction.NONE, rules.evaluateTick(GamePhase.FINAL_HUNT, 10_000L, 9_999L));
+        assertEquals(EndgameRules.EndgameAction.START_FINAL_SHOWDOWN, rules.evaluateTick(GamePhase.FINAL_HUNT, 10_000L, 10_000L));
+
+        rules.beginShowdownGrace(10_000L);
+        assertTrue(rules.isShowdownGraceActive(12_999L));
+        assertEquals(EndgameRules.EndgameAction.NONE, rules.evaluateTick(GamePhase.FINAL_SHOWDOWN, 73_000L, 12_999L));
+        assertEquals(EndgameRules.EndgameAction.SHOWDOWN_GRACE_ENDED, rules.evaluateTick(GamePhase.FINAL_SHOWDOWN, 73_000L, 13_000L));
+        assertFalse(rules.isShowdownGraceActive(13_000L));
+        assertEquals(EndgameRules.EndgameAction.NONE, rules.evaluateTick(GamePhase.FINAL_SHOWDOWN, 73_000L, 72_999L));
+        assertEquals(EndgameRules.EndgameAction.INNOCENTS_WIN_TIMEOUT, rules.evaluateTick(GamePhase.FINAL_SHOWDOWN, 73_000L, 73_000L));
+        assertEquals(Optional.of(WinResult.TOWN_WIN), EndgameRules.timeoutResult());
+
+        // Border finishes during meeting -> deferred until meeting ends
+        EndgameRules deferred = new EndgameRules();
+        assertEquals(EndgameRules.EndgameAction.NONE, deferred.onBorderFinished(GamePhase.DISCUSSION));
+        assertTrue(deferred.isPendingFinalHuntAfterMeeting());
+        assertEquals(EndgameRules.EndgameAction.START_FINAL_HUNT, deferred.onMeetingEnded());
+        assertFalse(deferred.isPendingFinalHuntAfterMeeting());
     }
 }

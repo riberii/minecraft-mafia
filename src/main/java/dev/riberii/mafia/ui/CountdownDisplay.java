@@ -44,6 +44,8 @@ public final class CountdownDisplay implements GameHooks {
             case SURVIVAL -> settings.meetingIntervalSeconds() * 1000L;
             case DISCUSSION -> settings.discussionSeconds() * 1000L;
             case VOTE -> settings.voteSeconds() * 1000L;
+            case FINAL_HUNT -> settings.finalHuntSeconds() * 1000L;
+            case FINAL_SHOWDOWN -> settings.showdownSeconds() * 1000L;
             default -> 0L;
         };
 
@@ -105,7 +107,7 @@ public final class CountdownDisplay implements GameHooks {
             } else if (rec.isOnKillerCooldown(nowMs)) {
                 long remSec = (rec.getRemainingKillerCooldownMs(nowMs) + 999L) / 1000L;
                 player.sendActionBar(Component.text("Kill cooldown: " + GameManager.formatDuration(remSec), NamedTextColor.DARK_RED));
-            } else if (gameManager.getPhase() == GamePhase.SURVIVAL && rec.isInCombat(nowMs)) {
+            } else if (gameManager.getPhase().isCombatPhase() && rec.isInCombat(nowMs)) {
                 long remSec = (rec.getRemainingCombatTagMs(nowMs) + 999L) / 1000L;
                 player.sendActionBar(Component.text("In combat: " + GameManager.formatDuration(remSec) + " (logging out kills you)", NamedTextColor.GOLD));
             }
@@ -165,6 +167,22 @@ public final class CountdownDisplay implements GameHooks {
                 remSec = gameManager.getPhaseRemainingSeconds(nowMs);
                 label = "Voting ends in " + GameManager.formatDuration(remSec);
                 color = BossBar.Color.PURPLE;
+            }
+            case FINAL_HUNT -> {
+                remSec = gameManager.getPhaseRemainingSeconds(nowMs);
+                label = "Final Hunt ends in " + GameManager.formatDuration(remSec);
+                color = BossBar.Color.RED;
+            }
+            case FINAL_SHOWDOWN -> {
+                if (gameManager.isShowdownGraceActive()) {
+                    remSec = gameManager.getShowdownGraceRemainingSeconds(nowMs);
+                    label = "Showdown starts in " + GameManager.formatDuration(remSec);
+                    color = BossBar.Color.YELLOW;
+                } else {
+                    remSec = gameManager.getPhaseRemainingSeconds(nowMs);
+                    label = "Showdown ends in " + GameManager.formatDuration(remSec);
+                    color = BossBar.Color.RED;
+                }
             }
             default -> {
                 hidePhaseBar();

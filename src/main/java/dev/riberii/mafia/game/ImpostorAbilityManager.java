@@ -13,17 +13,20 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
+import org.bukkit.scheduler.BukkitTask;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
 /**
  * Manages:
- * - Mafia Boss Compass (points to nearest other living online impostor in same world; spins when alone)
+ * - Mafia Boss Compass (distance while held in either hand, right-click target cycling, spins when alone or in meetings)
  * - Sneaky Murderer full invisibility (hidePlayer from all living players + hides detective role labels)
  * - Lights Out (single team use per game, Blindness on all living non-impostors, milk-proof)
  */
@@ -36,6 +39,8 @@ public final class ImpostorAbilityManager implements GameHooks {
 
     private final ImpostorRules.LightsOutState lightsOutState = new ImpostorRules.LightsOutState();
     private final Set<UUID> currentlyInvisible = new HashSet<>();
+    private final Map<UUID, ImpostorRules.BossCompassState> compassStates = new HashMap<>();
+    private BukkitTask compassTask;
 
     public ImpostorAbilityManager(JavaPlugin plugin, GameManager gameManager,
                                   SpecialItemManager specialItems, RevealManager revealManager) {
@@ -64,8 +69,12 @@ public final class ImpostorAbilityManager implements GameHooks {
         if (rec == null || !rec.isAlive() || !rec.getRole().isSneaky()) {
             return;
         }
-        if (gameManager.getPhase() != GamePhase.SURVIVAL) {
-            player.sendMessage(Component.text("Shadow Cloak can only be used during the survival phase.", NamedTextColor.RED));
+        if (gameManager.getPhase().isMeeting()) {
+            player.sendMessage(Component.text("N/A", NamedTextColor.RED));
+            return;
+        }
+        if (!gameManager.getPhase().isCombatPhase()) {
+            player.sendMessage(Component.text("N/A", NamedTextColor.RED));
             return;
         }
         long now = System.currentTimeMillis();
@@ -144,8 +153,12 @@ public final class ImpostorAbilityManager implements GameHooks {
         boolean validUser = rec != null && rec.isAlive() && rec.getRole().isKiller();
         if (!validUser) return;
 
-        if (phase != GamePhase.SURVIVAL) {
-            player.sendMessage(Component.text("Lights Out can only be used during the survival phase.", NamedTextColor.RED));
+        if (phase.isMeeting()) {
+            player.sendMessage(Component.text("N/A", NamedTextColor.RED));
+            return;
+        }
+        if (!phase.isCombatPhase()) {
+            player.sendMessage(Component.text("N/A", NamedTextColor.RED));
             return;
         }
         if (settings.lightsOutSeconds() <= 0) {
@@ -217,10 +230,35 @@ public final class ImpostorAbilityManager implements GameHooks {
         }
     }
 
-    // --- Boss Compass Update ---
+    // --- Boss Compass Update & Target Cycling ---
 
-    public void updateAllBossCompasses() {
-        if (!gameManager.getPhase().isActive()) return;
+    public void tryCycleBossCompass(Player boss) {
+        GamePhase phase = gameManager.getPhase();
+        if (!phase.isActive()) return;
+        PlayerRecord rec = gameManager.getRecord(boss.getUniqueId());
+        if (rec == null || !rec.isAlive() || !rec.getRole().isBoss()) return;
+
+        if (phase.isMeeting()) {
+            boss.sendMessage(Component.text("N/A", NamedTextColor.RED));
+            return;
+        }
+
+        List<ImpostorRules.TargetCandidate> candidates = gatherImpostorCandidates();
+        Location bLoc = boss.getLocation();
+        String worldName = bLoc.getWorld() != null ? bLoc.getWorld().getName() : "";
+        ImpostorRules.BossCompassState state = compassStates.computeIfAbsent(boss.getUniqueId(), k -> new ImpostorRules.BossCompassState());
+        ImpostorRules.CycleResult res = state.cycleNext(rec.getUuid(), worldName, bLoc.getX(), bLoc.getY(), bLoc.getZ(), candidates);
+
+        switch (res.status()) {
+            case NO_TARGETS -> boss.sendMessage(Component.text("No other living impostor in this world.", NamedTextColor.GRAY));
+            case SINGLE_TARGET -> boss.sendMessage(Component.text("Only 1 other impostor to track.", NamedTextColor.GRAY));
+            case LOCKED_TARGET -> boss.sendMessage(Component.text("Target " + res.indexOneBased() + " of " + res.totalTargets(), NamedTextColor.GOLD));
+            case NEAREST_MODE -> boss.sendMessage(Component.text("Target 1 of " + res.totalTargets() + " (nearest)", NamedTextColor.GOLD));
+        }
+        updateBossCompassFor(boss, rec, candidates, false, System.currentTimeMillis());
+    }
+
+    private List<ImpostorRules.TargetCandidate> gatherImpostorCandidates() {
         List<ImpostorRules.TargetCandidate> candidates = new ArrayList<>();
         for (PlayerRecord rec : gameManager.getLivingRecords()) {
             if (!rec.getRole().isKiller()) continue;
@@ -238,25 +276,78 @@ public final class ImpostorAbilityManager implements GameHooks {
                     true
             ));
         }
+        return candidates;
+    }
+
+    private boolean isHoldingBossCompass(Player player) {
+        return SpecialItemManager.TYPE_BOSS_COMPASS.equals(specialItems.getSpecialType(player.getInventory().getItemInMainHand()))
+                || SpecialItemManager.TYPE_BOSS_COMPASS.equals(specialItems.getSpecialType(player.getInventory().getItemInOffHand()));
+    }
+
+    public void updateAllBossCompasses() {
+        updateAllBossCompasses(false);
+    }
+
+    private void updateAllBossCompasses(boolean showActionBar) {
+        GamePhase phase = gameManager.getPhase();
+        if (!phase.isActive()) return;
+        boolean meetingMode = phase.isMeeting();
+        long now = System.currentTimeMillis();
+        List<ImpostorRules.TargetCandidate> candidates = meetingMode ? List.of() : gatherImpostorCandidates();
 
         for (PlayerRecord rec : gameManager.getLivingRecords()) {
             if (!rec.getRole().isBoss()) continue;
             Player boss = Bukkit.getPlayer(rec.getUuid());
             if (boss == null || !boss.isOnline()) continue;
-            ItemStack compass = specialItems.findSpecialItem(boss, SpecialItemManager.TYPE_BOSS_COMPASS);
-            if (compass == null) continue;
+            updateBossCompassFor(boss, rec, candidates, showActionBar, now);
+        }
+    }
 
-            Location bLoc = boss.getLocation();
-            String worldName = bLoc.getWorld() != null ? bLoc.getWorld().getName() : "";
-            Optional<ImpostorRules.TargetCandidate> nearest = ImpostorRules.selectNearestImpostor(
-                    rec.getUuid(), worldName, bLoc.getX(), bLoc.getY(), bLoc.getZ(), candidates);
+    private void updateBossCompassFor(Player boss, PlayerRecord rec,
+                                      List<ImpostorRules.TargetCandidate> candidates,
+                                      boolean showActionBar, long now) {
+        ItemStack compass = specialItems.findSpecialItem(boss, SpecialItemManager.TYPE_BOSS_COMPASS);
+        if (compass == null) return;
 
-            if (nearest.isPresent()) {
-                Player target = Bukkit.getPlayer(nearest.get().uuid());
-                specialItems.updateBossCompass(compass, target != null ? target.getLocation() : null, bLoc.getWorld());
-            } else {
-                specialItems.updateBossCompass(compass, null, bLoc.getWorld());
+        boolean meetingMode = gameManager.getPhase().isMeeting();
+        Location bLoc = boss.getLocation();
+        if (meetingMode) {
+            specialItems.updateBossCompass(compass, null, bLoc.getWorld(), true);
+            if (showActionBar && isHoldingBossCompass(boss) && !rec.isOnKillerCooldown(now)) {
+                boss.sendActionBar(Component.text("N/A", NamedTextColor.GRAY));
             }
+            return;
+        }
+
+        String worldName = bLoc.getWorld() != null ? bLoc.getWorld().getName() : "";
+        ImpostorRules.BossCompassState state = compassStates.computeIfAbsent(boss.getUniqueId(), k -> new ImpostorRules.BossCompassState());
+        Optional<ImpostorRules.RankedTarget> resolved = state.resolveCurrent(
+                rec.getUuid(), worldName, bLoc.getX(), bLoc.getY(), bLoc.getZ(), candidates);
+
+        if (resolved.isPresent()) {
+            Player target = Bukkit.getPlayer(resolved.get().candidate().uuid());
+            specialItems.updateBossCompass(compass, target != null ? target.getLocation() : null, bLoc.getWorld(), false);
+            if (showActionBar && isHoldingBossCompass(boss) && !rec.isOnKillerCooldown(now) && !rec.isSneakyInvisible(now)) {
+                long dist = Math.round(resolved.get().distance());
+                boss.sendActionBar(Component.text("Impostor: " + dist + " blocks", NamedTextColor.DARK_RED));
+            }
+        } else {
+            specialItems.updateBossCompass(compass, null, bLoc.getWorld(), false);
+        }
+    }
+
+    private void startCompassTask() {
+        stopCompassTask();
+        compassTask = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
+            if (!gameManager.getPhase().isActive()) return;
+            updateAllBossCompasses(true);
+        }, 5L, 5L); // 4 updates/sec for smooth compass & distance display
+    }
+
+    private void stopCompassTask() {
+        if (compassTask != null) {
+            compassTask.cancel();
+            compassTask = null;
         }
     }
 
@@ -266,15 +357,17 @@ public final class ImpostorAbilityManager implements GameHooks {
     public void onGameStarted() {
         lightsOutState.reset();
         currentlyInvisible.clear();
-        updateAllBossCompasses();
+        compassStates.clear();
+        updateAllBossCompasses(false);
+        startCompassTask();
     }
 
     @Override
     public void onTick(long nowMs) {
         if (!gameManager.getPhase().isActive()) return;
 
-        // 1. Update Mafia Boss compasses once per second
-        updateAllBossCompasses();
+        // 1. Update Mafia Boss compasses (fast task handles 5-tick live updates + action bar)
+        updateAllBossCompasses(false);
 
         // 2. Check Sneaky invisibility expiry & action bar timer
         for (UUID uuid : new ArrayList<>(currentlyInvisible)) {
@@ -352,9 +445,11 @@ public final class ImpostorAbilityManager implements GameHooks {
 
     @Override
     public void onGameStopped() {
+        stopCompassTask();
         endAllSneakyInvis();
         clearAllLightsOutBlindness();
         lightsOutState.reset();
+        compassStates.clear();
         // Safety pass: make sure every online player can see every other online player
         for (Player viewer : Bukkit.getOnlinePlayers()) {
             for (Player target : Bukkit.getOnlinePlayers()) {
@@ -363,5 +458,9 @@ public final class ImpostorAbilityManager implements GameHooks {
                 }
             }
         }
+    }
+
+    public void shutdown() {
+        stopCompassTask();
     }
 }

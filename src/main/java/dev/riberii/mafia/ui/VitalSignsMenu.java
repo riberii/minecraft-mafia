@@ -2,6 +2,7 @@ package dev.riberii.mafia.ui;
 
 import dev.riberii.mafia.core.PlayerRecord;
 import dev.riberii.mafia.core.Role;
+import dev.riberii.mafia.game.GameHooks;
 import dev.riberii.mafia.game.GameManager;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -29,7 +30,7 @@ import java.util.List;
  * Among Us-style vital signs screen for the living SCIENTIST only.
  * Shows only alive/dead status — never roles, locations, or causes. Fits 30+ players.
  */
-public final class VitalSignsMenu implements CommandExecutor, Listener {
+public final class VitalSignsMenu implements CommandExecutor, Listener, GameHooks {
 
     private static final class VitalsHolder implements InventoryHolder {
         @Override
@@ -63,7 +64,29 @@ public final class VitalSignsMenu implements CommandExecutor, Listener {
             player.sendMessage(Component.text("Only a living scientist can use /vitals.", NamedTextColor.RED));
             return;
         }
+        if (gameManager.getPhase().isMeeting()) {
+            player.sendMessage(Component.text("N/A", NamedTextColor.RED));
+            return;
+        }
         open(player);
+    }
+
+    public void closeAll() {
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            if (p.getOpenInventory().getTopInventory().getHolder() instanceof VitalsHolder) {
+                p.closeInventory();
+            }
+        }
+    }
+
+    @Override
+    public void onMeetingStarted() {
+        closeAll();
+    }
+
+    @Override
+    public void onGameStopped() {
+        closeAll();
     }
 
     private void open(Player scientist) {
@@ -109,6 +132,10 @@ public final class VitalSignsMenu implements CommandExecutor, Listener {
     public void onClick(InventoryClickEvent event) {
         if (event.getInventory().getHolder() instanceof VitalsHolder) {
             event.setCancelled(true);
+            if (gameManager.getPhase().isMeeting() && event.getWhoClicked() instanceof Player p) {
+                p.closeInventory();
+                p.sendMessage(Component.text("N/A", NamedTextColor.RED));
+            }
         }
     }
 }

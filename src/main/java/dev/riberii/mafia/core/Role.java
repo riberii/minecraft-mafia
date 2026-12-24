@@ -7,6 +7,7 @@ public enum Role {
     DETECTIVE("Detective", "innocent"),
     DOCTOR("Doctor", "innocent"),
     SCIENTIST("Scientist", "innocent"),
+    TRACKER("Tracker", "innocent"),
     VIGILANTE("Vigilante", "innocent"),
     INNOCENT("Innocent", "innocent");
 
@@ -41,5 +42,9 @@ public enum Role {
 
     public boolean isSneaky() {
         return this == SNEAKY_MURDERER;
+    }
+
+    public boolean isTracker() {
+        return this == TRACKER;
     }
 }

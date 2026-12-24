@@ -7,6 +7,8 @@ public enum GamePhase {
     DISCUSSION,
     VOTE,
     TALLY,
+    FINAL_HUNT,
+    FINAL_SHOWDOWN,
     ENDED;
 
     public boolean isActive() {
@@ -15,5 +17,17 @@ public enum GamePhase {
 
     public boolean isMeeting() {
         return this == DISCUSSION || this == VOTE || this == TALLY;
+    }
+
+    public boolean isCombatPhase() {
+        return this == SURVIVAL || this == FINAL_HUNT || this == FINAL_SHOWDOWN;
+    }
+
+    public boolean isEndgame() {
+        return this == FINAL_HUNT || this == FINAL_SHOWDOWN;
+    }
+
+    public boolean isPlatformConfined() {
+        return isMeeting() || this == FINAL_SHOWDOWN;
     }
 }

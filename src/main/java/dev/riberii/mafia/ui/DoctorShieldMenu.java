@@ -3,6 +3,7 @@ package dev.riberii.mafia.ui;
 import dev.riberii.mafia.core.PlayerRecord;
 import dev.riberii.mafia.core.Role;
 import dev.riberii.mafia.core.ShieldRules;
+import dev.riberii.mafia.game.GameHooks;
 import dev.riberii.mafia.game.GameManager;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -35,7 +36,7 @@ import java.util.UUID;
  * with identical appearance. Placing a shield on a dead player shows the exact same message
  * and does nothing so nothing reveals who is dead. Fits 30+ players (up to 54 slots).
  */
-public final class DoctorShieldMenu implements CommandExecutor, Listener {
+public final class DoctorShieldMenu implements CommandExecutor, Listener, GameHooks {
 
     private static final class SelectTargetHolder implements InventoryHolder {
         @Override
@@ -73,7 +74,30 @@ public final class DoctorShieldMenu implements CommandExecutor, Listener {
             player.sendMessage(Component.text("Only a living doctor can use /shield.", NamedTextColor.RED));
             return;
         }
+        if (gameManager.getPhase().isMeeting()) {
+            player.sendMessage(Component.text("N/A", NamedTextColor.RED));
+            return;
+        }
         openSelectMenu(player);
+    }
+
+    public void closeAll() {
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            InventoryHolder holder = p.getOpenInventory().getTopInventory().getHolder();
+            if (holder instanceof SelectTargetHolder || holder instanceof MoveShieldHolder) {
+                p.closeInventory();
+            }
+        }
+    }
+
+    @Override
+    public void onMeetingStarted() {
+        closeAll();
+    }
+
+    @Override
+    public void onGameStopped() {
+        closeAll();
     }
 
     private void openSelectMenu(Player doctor) {
@@ -140,6 +164,11 @@ public final class DoctorShieldMenu implements CommandExecutor, Listener {
         event.setCancelled(true);
         if (!isLivingDoctor(doctor)) {
             doctor.closeInventory();
+            return;
+        }
+        if (gameManager.getPhase().isMeeting()) {
+            doctor.closeInventory();
+            doctor.sendMessage(Component.text("N/A", NamedTextColor.RED));
             return;
         }
 

@@ -9,7 +9,7 @@ author: riberii
 commands:
   mafia:
     description: Manage Minecraft Mafia games and settings
-    usage: /mafia <add|addall|remove|clearplayers|list|role|reveals|shields|vigilantekills|sneaky|lightsout|killerdamage|cooldown|countdown|combattag|combatlog|meetingdc|meetingreveal|meetingfreeze|grace|meeting|discussion|votetime|votemode|votevoice|testtimer|shieldpop|announce|chat|dimension|border|circleradius|sound|settings|setspawn|clearspawn|eliminate|revealroles|newgen|reload|start|skip|stop>
+    usage: /mafia <add|addall|remove|clearplayers|list|role|reveals|shields|vigilantekills|sneaky|tracker|lightsout|killerdamage|cooldown|countdown|combattag|combatlog|meetingdc|meetingfreeze|grace|meeting|discussion|votetime|votemode|votevoice|finalhunt|showdown|testtimer|shieldpop|announce|chat|dimension|border|circleradius|sound|settings|setspawn|clearspawn|eliminate|revealroles|newgen|reload|start|skip|stop>
     permission: mafia.admin
   vote:
     description: Open or reopen the meeting vote menu

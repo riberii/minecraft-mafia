@@ -88,6 +88,12 @@ public final class CombatListener implements Listener {
             return;
         }
 
+        // 3-second no-damage grace after teleporting into Final Showdown
+        if (gameManager.isShowdownGraceActive()) {
+            event.setCancelled(true);
+            return;
+        }
+
         Player attacker = resolveAttacker(event);
         boolean isOtherPlayerAttack = attacker != null && !attacker.getUniqueId().equals(victim.getUniqueId());
 
@@ -141,8 +147,8 @@ public final class CombatListener implements Listener {
             return;
         }
 
-        // Tag both players in combat for anti-combat-logging (SURVIVAL phase, non-lethal hits too)
-        if (phase == GamePhase.SURVIVAL && isOtherPlayerAttack && attackerRecord != null && attackerRecord.isAlive()
+        // Tag both players in combat for anti-combat-logging (combat phases, non-lethal hits too)
+        if (phase.isCombatPhase() && isOtherPlayerAttack && attackerRecord != null && attackerRecord.isAlive()
                 && !wouldBeLethal && event.getFinalDamage() > 0.0) {
             long tagMs = gameManager.getSettings().combatTagSeconds() * 1000L;
             victimRecord.tagInCombat(now, tagMs);
@@ -178,7 +184,7 @@ public final class CombatListener implements Listener {
             return;
         }
 
-        if (phase == GamePhase.SURVIVAL && attackerRecord != null && attackerRecord.isAlive()) {
+        if (phase.isCombatPhase() && attackerRecord != null && attackerRecord.isAlive()) {
             long tagMs = gameManager.getSettings().combatTagSeconds() * 1000L;
             for (LivingEntity target : event.getAffectedEntities()) {
                 if (target instanceof Player victim && !victim.getUniqueId().equals(attacker.getUniqueId())
@@ -229,7 +235,7 @@ public final class CombatListener implements Listener {
             return;
         }
 
-        if (phase == GamePhase.SURVIVAL && attackerRecord != null && attackerRecord.isAlive()) {
+        if (phase.isCombatPhase() && attackerRecord != null && attackerRecord.isAlive()) {
             long tagMs = gameManager.getSettings().combatTagSeconds() * 1000L;
             for (LivingEntity target : event.getAffectedEntities()) {
                 if (target instanceof Player victim && !victim.getUniqueId().equals(attacker.getUniqueId())) {

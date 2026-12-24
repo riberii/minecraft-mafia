@@ -12,11 +12,14 @@ import java.util.Optional;
  *
  * Every auto game has:
  * - exactly 1 Mafia Boss (included inside {@code impostors})
+ * - Tracker: 0 (6-7), 1 (8-17), 2 (18-30)
+ * - Vigilante: 0 (6-8), 1 (9-19), 2 (20-30)
  * - killer cooldown 0
- * - innocent countdown 1 minute (default for all modes)
- * - vigilante 0
+ * - innocent countdown 1 minute
  * - Lights Out 15s
  * - Sneaky Murderer 20s / 180s
+ * - Tracker 10s / 90s
+ * - Final Hunt 3m / Final Showdown 60s
  * - killer damage multiplier 1.25x
  */
 public final class AutoConfigTable {
@@ -30,6 +33,8 @@ public final class AutoConfigTable {
             int detectives,
             int doctors,
             int scientists,
+            int trackers,
+            int vigilantes,
             int reveals,
             int shields,
             double borderStart,
@@ -47,13 +52,28 @@ public final class AutoConfigTable {
     // Shared auto defaults
     public static final int SHARED_KILLER_COOLDOWN_MINUTES = 0;
     public static final int SHARED_INNOCENT_COUNTDOWN_MINUTES = 1;
-    public static final int SHARED_VIGILANTE = 0;
     public static final int SHARED_LIGHTS_OUT_SECONDS = 15;
     public static final int SHARED_SNEAKY_DURATION_SECONDS = 20;
     public static final int SHARED_SNEAKY_COOLDOWN_SECONDS = 180;
+    public static final int SHARED_TRACKER_DURATION_SECONDS = 10;
+    public static final int SHARED_TRACKER_COOLDOWN_SECONDS = 90;
+    public static final int SHARED_FINAL_HUNT_MINUTES = 3;
+    public static final int SHARED_SHOWDOWN_SECONDS = 60;
     public static final double SHARED_KILLER_DAMAGE_MULTIPLIER = 1.25;
 
     public static final Map<Integer, Row> DEFAULT_TABLE = buildDefaultTable();
+
+    public static int defaultTrackersFor(int playerCount) {
+        if (playerCount <= 7) return 0;
+        if (playerCount <= 17) return 1;
+        return 2;
+    }
+
+    public static int defaultVigilantesFor(int playerCount) {
+        if (playerCount <= 8) return 0;
+        if (playerCount <= 19) return 1;
+        return 2;
+    }
 
     private static Map<Integer, Row> buildDefaultTable() {
         Map<Integer, Row> map = new LinkedHashMap<>();
@@ -93,7 +113,8 @@ public final class AutoConfigTable {
                             int graceMin, int meetMin, int discussS, int voteS) {
         map.put(players, new Row(
                 players, impostors, normal, boss, sneaky,
-                det, doc, sci, reveals, shields,
+                det, doc, sci, defaultTrackersFor(players), defaultVigilantesFor(players),
+                reveals, shields,
                 borderStart, borderEnd, shrinkMin,
                 graceMin, meetMin, discussS, voteS
         ));

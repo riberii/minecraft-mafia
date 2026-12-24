@@ -34,22 +34,27 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /**
  * Creates and protects role special items:
  * - Slot index 6 (7th hotbar slot): Mafia Boss Compass (COMPASS) or Sneaky Invisibility (PHANTOM_MEMBRANE)
- * - Slot index 7 (8th hotbar slot): Role Handbook (WRITTEN_BOOK)
+ * - Slot index 7 (8th hotbar slot): Role Handbook (WRITTEN_BOOK) — stays readable during meetings
  * - Slot index 8 (9th hotbar slot): Detective Notebook (WRITABLE_BOOK), Doctor Protector (BARRIER),
- *   Scientist Vital Signs (CLOCK), or Lights Out (ECHO_SHARD) for all impostors
+ *   Scientist Vital Signs (CLOCK), Tracker (RECOVERY_COMPASS), or Lights Out (ECHO_SHARD) for all impostors
  *
  * Rules:
  * - Cannot be dropped (returns to empty slot; if full, swaps into a non-hotbar slot and drops that item).
  * - Cannot be stored in containers, item frames, or armor stands.
  * - Detective notebook cannot be signed.
  * - Vanish on death and never drop.
+ * - All role items EXCEPT the plain Role Handbook are blocked during meetings ("N/A").
  */
 public final class SpecialItemManager implements Listener {
 
@@ -60,6 +65,7 @@ public final class SpecialItemManager implements Listener {
     public static final String TYPE_DETECTIVE_BOOK = "detective_book";
     public static final String TYPE_DOCTOR_SHIELD = "doctor_shield";
     public static final String TYPE_SCIENTIST_VITALS = "scientist_vitals";
+    public static final String TYPE_TRACKER = "tracker";
     public static final String TYPE_ROLE_HANDBOOK = "role_handbook";
     public static final String TYPE_BOSS_COMPASS = "boss_compass";
     public static final String TYPE_SNEAKY_INVIS = "sneaky_invis";
@@ -70,8 +76,14 @@ public final class SpecialItemManager implements Listener {
     private final NamespacedKey bookKey;
     private Consumer<Player> onDoctorShieldUse = p -> {};
     private Consumer<Player> onScientistVitalsUse = p -> {};
+    private Consumer<Player> onTrackerUse = p -> {};
+    private Consumer<Player> onBossCompassUse = p -> {};
     private Consumer<Player> onSneakyInvisUse = p -> {};
     private Consumer<Player> onLightsOutUse = p -> {};
+    private BooleanSupplier meetingBlockedCheck = () -> false;
+
+    private final Map<UUID, Long> lastCompassClickMs = new HashMap<>();
+    private final Map<UUID, Long> lastMeetingNaMs = new HashMap<>();
 
     public SpecialItemManager(JavaPlugin plugin, NamespacedKey detectiveBookKey) {
         this.plugin = plugin;
@@ -87,12 +99,24 @@ public final class SpecialItemManager implements Listener {
         this.onScientistVitalsUse = callback != null ? callback : p -> {};
     }
 
+    public void setOnTrackerUse(Consumer<Player> callback) {
+        this.onTrackerUse = callback != null ? callback : p -> {};
+    }
+
+    public void setOnBossCompassUse(Consumer<Player> callback) {
+        this.onBossCompassUse = callback != null ? callback : p -> {};
+    }
+
     public void setOnSneakyInvisUse(Consumer<Player> callback) {
         this.onSneakyInvisUse = callback != null ? callback : p -> {};
     }
 
     public void setOnLightsOutUse(Consumer<Player> callback) {
         this.onLightsOutUse = callback != null ? callback : p -> {};
+    }
+
+    public void setMeetingBlockedCheck(BooleanSupplier check) {
+        this.meetingBlockedCheck = check != null ? check : () -> false;
     }
 
     public String getSpecialType(ItemStack item) {
@@ -151,41 +175,76 @@ public final class SpecialItemManager implements Listener {
         return item;
     }
 
+    public ItemStack createTrackerItem(long durationSeconds, long cooldownSeconds) {
+        ItemStack item = new ItemStack(Material.RECOVERY_COMPASS);
+        ItemMeta meta = item.getItemMeta();
+        meta.displayName(Component.text("Tracker", NamedTextColor.LIGHT_PURPLE, TextDecoration.BOLD)
+                .decoration(TextDecoration.ITALIC, false));
+        meta.lore(List.of(
+                Component.text("Right-click to track a living player's live coords.", NamedTextColor.GRAY)
+                        .decoration(TextDecoration.ITALIC, false),
+                Component.text("Duration: " + durationSeconds + "s | Cooldown: " + cooldownSeconds + "s", NamedTextColor.LIGHT_PURPLE)
+                        .decoration(TextDecoration.ITALIC, false),
+                Component.text("Warns the target when tracking starts.", NamedTextColor.DARK_GRAY)
+                        .decoration(TextDecoration.ITALIC, false)
+        ));
+        meta.getPersistentDataContainer().set(specialKey, PersistentDataType.STRING, TYPE_TRACKER);
+        item.setItemMeta(meta);
+        return item;
+    }
+
     public ItemStack createBossCompass(World world) {
         ItemStack item = new ItemStack(Material.COMPASS);
         if (item.getItemMeta() instanceof CompassMeta meta) {
             meta.getPersistentDataContainer().set(specialKey, PersistentDataType.STRING, TYPE_BOSS_COMPASS);
-            applyBrokenCompassState(meta, world);
+            applyBrokenCompassState(meta, world, false);
             item.setItemMeta(meta);
         }
         return item;
     }
 
     public void updateBossCompass(ItemStack item, Location targetLocation, World fallbackWorld) {
+        updateBossCompass(item, targetLocation, fallbackWorld, false);
+    }
+
+    public void updateBossCompass(ItemStack item, Location targetLocation, World fallbackWorld, boolean meetingMode) {
         if (item == null || item.getType() != Material.COMPASS || !item.hasItemMeta()) return;
         if (!(item.getItemMeta() instanceof CompassMeta meta)) return;
-        if (targetLocation != null && targetLocation.getWorld() != null) {
+        if (meetingMode) {
+            applyBrokenCompassState(meta, fallbackWorld, true);
+        } else if (targetLocation != null && targetLocation.getWorld() != null) {
             meta.displayName(Component.text("Boss Compass", NamedTextColor.DARK_RED, TextDecoration.BOLD)
                     .decoration(TextDecoration.ITALIC, false));
             meta.lore(List.of(
-                    Component.text("Points toward the nearest living impostor.", NamedTextColor.GRAY)
+                    Component.text("Points toward a living impostor.", NamedTextColor.GRAY)
+                            .decoration(TextDecoration.ITALIC, false),
+                    Component.text("Right-click to cycle targets.", NamedTextColor.DARK_GRAY)
                             .decoration(TextDecoration.ITALIC, false)
             ));
             meta.setLodestone(targetLocation.clone());
             meta.setLodestoneTracked(false);
         } else {
-            applyBrokenCompassState(meta, fallbackWorld);
+            applyBrokenCompassState(meta, fallbackWorld, false);
         }
         item.setItemMeta(meta);
     }
 
-    private void applyBrokenCompassState(CompassMeta meta, World world) {
-        meta.displayName(Component.text("Broken Compass", NamedTextColor.GRAY, TextDecoration.ITALIC)
-                .decoration(TextDecoration.ITALIC, false));
-        meta.lore(List.of(
-                Component.text("No other living impostor nearby in this world.", NamedTextColor.DARK_GRAY)
-                        .decoration(TextDecoration.ITALIC, false)
-        ));
+    private void applyBrokenCompassState(CompassMeta meta, World world, boolean meetingMode) {
+        if (meetingMode) {
+            meta.displayName(Component.text("Boss Compass (N/A)", NamedTextColor.GRAY, TextDecoration.ITALIC)
+                    .decoration(TextDecoration.ITALIC, false));
+            meta.lore(List.of(
+                    Component.text("N/A during meetings.", NamedTextColor.DARK_GRAY)
+                            .decoration(TextDecoration.ITALIC, false)
+            ));
+        } else {
+            meta.displayName(Component.text("Broken Compass", NamedTextColor.GRAY, TextDecoration.ITALIC)
+                    .decoration(TextDecoration.ITALIC, false));
+            meta.lore(List.of(
+                    Component.text("No other living impostor nearby in this world.", NamedTextColor.DARK_GRAY)
+                            .decoration(TextDecoration.ITALIC, false)
+            ));
+        }
         if (world != null) {
             // Tracked lodestone pointing to a non-lodestone block causes the needle to spin wildly
             meta.setLodestone(new Location(world, 0.0, world.getMinHeight(), 0.0));
@@ -253,7 +312,7 @@ public final class SpecialItemManager implements Listener {
                 case KILLER -> "Team: Impostor\n\nEliminate innocents. You do NOT know who the other impostors are.\n\nDamage: " + dmgText
                         + "\nKill CD: " + cdText
                         + "\nLights Out (slot 9): " + loText;
-                case MAFIA_BOSS -> "Team: Impostor (Boss)\n\nYou have a Boss Compass (slot 7) pointing to the nearest living impostor (no names). Spins if alone.\n\nDamage: " + dmgText
+                case MAFIA_BOSS -> "Team: Impostor (Boss)\n\nBoss Compass (slot 7): shows distance while held & points to a living impostor (no names). Right-click to cycle targets. Spins if alone.\n\nDamage: " + dmgText
                         + "\nKill CD: " + cdText
                         + "\nLights Out (slot 9): " + loText;
                 case SNEAKY_MURDERER -> "Team: Impostor (Sneaky)\n\nShadow Cloak (slot 7): fully invisible to living players for "
@@ -261,10 +320,12 @@ public final class SpecialItemManager implements Listener {
                         + "\nKill CD: " + cdText
                         + "\nLights Out (slot 9): " + loText;
                 case DETECTIVE -> "Team: Innocent\n\nRight-click a living player with your Detective Notebook (slot 9) to see their exact role privately above their head while alive.\n\nReveals: "
-                        + s.detectiveReveals() + "\nMeeting reveals: " + (s.meetingRevealAllowed() ? "Allowed" : "Blocked");
+                        + s.detectiveReveals() + "\nBlocked during meetings.";
                 case DOCTOR -> "Team: Innocent\n\nRight-click your Protector item (slot 9) or run /shield to secretly protect players.\n\nShields: "
                         + s.doctorShields() + "\n- Cannot shield yourself.\n- Protected players aren't told unless saved.\n- Shields vanish if you die.";
                 case SCIENTIST -> "Team: Innocent\n\nRight-click your Vital Signs clock (slot 9) or run /vitals to see who is alive or dead.\n\nNo roles, locations, or causes are shown.";
+                case TRACKER -> "Team: Innocent\n\nRight-click your Tracker item (slot 9) to pick a living player and see their live coords, dimension & distance for "
+                        + s.trackerDurationSeconds() + "s (CD " + s.trackerCooldownSeconds() + "s).\nTarget is warned!";
                 case VIGILANTE -> "Team: Innocent\n\nEliminate impostors using normal survival combat.\n\nFree innocent kills: "
                         + s.vigilanteFreeKills()
                         + "\nKilling (or popping a shield on) an innocent won't trigger the countdown until free kills run out.";
@@ -278,6 +339,7 @@ public final class SpecialItemManager implements Listener {
                     + "Detectives: " + s.detectiveCount() + " (" + s.detectiveReveals() + " rev)\n"
                     + "Doctors: " + s.doctorCount() + " (" + s.doctorShields() + " shields)\n"
                     + "Scientists: " + s.scientistCount()
+                    + "\nTrackers: " + s.trackerCount() + " (" + s.trackerDurationSeconds() + "s/" + s.trackerCooldownSeconds() + "s)"
                     + (s.vigilanteCount() > 0 ? "\nVigilantes: " + s.vigilanteCount() + " (" + s.vigilanteFreeKills() + " free)" : "")
                     + "\n\nKiller dmg: " + dmgText
                     + "\nLights Out: " + loText;
@@ -289,18 +351,21 @@ public final class SpecialItemManager implements Listener {
                     + "Meetings: every " + GameManager.formatDuration(s.meetingIntervalSeconds()) + "\n"
                     + "Discussion: " + GameManager.formatDuration(s.discussionSeconds()) + "\n"
                     + "Vote: " + GameManager.formatDuration(s.voteSeconds()) + "\n"
-                    + "Border: " + (int) s.borderStart() + " -> " + (int) s.borderEnd() + " (" + GameManager.formatDuration(s.borderShrinkSeconds()) + ")";
+                    + "Border: " + (int) s.borderStart() + " -> " + (int) s.borderEnd() + " (" + GameManager.formatDuration(s.borderShrinkSeconds()) + ")\n"
+                    + "Final Hunt: " + GameManager.formatDuration(s.finalHuntSeconds()) + "\n"
+                    + "Showdown: " + GameManager.formatDuration(s.showdownSeconds());
 
             String rules = "Rules & Flags\n\n"
                     + "Vote mode: " + (s.publicVoteMode() ? "Public" : "Anonymous") + "\n"
                     + "Vote voice: " + (s.voteVoice() ? "ON" : "Muted") + "\n"
                     + "Discussion chat: " + (s.discussionChat() ? "ON" : "OFF") + "\n"
-                    + "Meeting reveal: " + (s.meetingRevealAllowed() ? "ON" : "OFF") + "\n"
+                    + "Role items in meetings: BLOCKED\n"
                     + "Meeting freeze: " + (s.meetingFreezeEnabled() ? "ON" : "OFF") + "\n"
                     + "Death announce: " + (s.announceDeaths() ? "ON" : "OFF") + "\n"
                     + "Combat log kill: " + (s.combatLogKills() ? "ON (" + s.combatTagSeconds() + "s)" : "OFF") + "\n"
                     + "Meeting DC kill: " + (s.meetingDisconnectKills() ? "ON" : "OFF") + "\n"
-                    + "Nether/End: " + (s.netherEnabled() ? "ON" : "OFF") + "/" + (s.endEnabled() ? "ON" : "OFF");
+                    + "Nether/End: " + (s.netherEnabled() ? "ON" : "OFF") + "/" + (s.endEnabled() ? "ON" : "OFF") + "\n"
+                    + "Showdown timeout: Innocents WIN!";
 
             meta.setPages(List.of(page1, roleCounts, timers, rules));
             meta.getPersistentDataContainer().set(specialKey, PersistentDataType.STRING, TYPE_ROLE_HANDBOOK);
@@ -317,6 +382,7 @@ public final class SpecialItemManager implements Listener {
             case DETECTIVE -> NamedTextColor.AQUA;
             case DOCTOR -> NamedTextColor.GREEN;
             case SCIENTIST -> NamedTextColor.DARK_AQUA;
+            case TRACKER -> NamedTextColor.LIGHT_PURPLE;
             case VIGILANTE -> NamedTextColor.GOLD;
             case INNOCENT -> NamedTextColor.WHITE;
         };
@@ -522,24 +588,69 @@ public final class SpecialItemManager implements Listener {
         String type = getSpecialType(item);
         if (type == null) return;
 
+        // Plain role handbook always stays readable, including during meetings
+        if (TYPE_ROLE_HANDBOOK.equals(type)) return;
+
+        Player player = event.getPlayer();
+        long now = System.currentTimeMillis();
+
+        // Single-fire guard for Boss Compass so main+off hand events don't double-fire one right-click
+        if (TYPE_BOSS_COMPASS.equals(type)) {
+            if (event.getHand() == EquipmentSlot.OFF_HAND) {
+                ItemStack main = player.getInventory().getItemInMainHand();
+                if (TYPE_BOSS_COMPASS.equals(getSpecialType(main))) {
+                    event.setCancelled(true);
+                    return;
+                }
+            }
+            Long last = lastCompassClickMs.get(player.getUniqueId());
+            if (last != null && now - last < 150L) {
+                event.setCancelled(true);
+                return;
+            }
+            lastCompassClickMs.put(player.getUniqueId(), now);
+        }
+
+        // All non-handbook role items are blocked during meetings ("N/A", consume nothing)
+        if (meetingBlockedCheck.getAsBoolean()) {
+            event.setCancelled(true);
+            sendMeetingNaDebounced(player, now);
+            return;
+        }
+
         switch (type) {
             case TYPE_DOCTOR_SHIELD -> {
                 event.setCancelled(true);
-                onDoctorShieldUse.accept(event.getPlayer());
+                onDoctorShieldUse.accept(player);
             }
             case TYPE_SCIENTIST_VITALS -> {
                 event.setCancelled(true);
-                onScientistVitalsUse.accept(event.getPlayer());
+                onScientistVitalsUse.accept(player);
+            }
+            case TYPE_TRACKER -> {
+                event.setCancelled(true);
+                onTrackerUse.accept(player);
+            }
+            case TYPE_BOSS_COMPASS -> {
+                event.setCancelled(true);
+                onBossCompassUse.accept(player);
             }
             case TYPE_SNEAKY_INVIS -> {
                 event.setCancelled(true);
-                onSneakyInvisUse.accept(event.getPlayer());
+                onSneakyInvisUse.accept(player);
             }
             case TYPE_LIGHTS_OUT -> {
                 event.setCancelled(true);
-                onLightsOutUse.accept(event.getPlayer());
+                onLightsOutUse.accept(player);
             }
             default -> {}
         }
+    }
+
+    private void sendMeetingNaDebounced(Player player, long now) {
+        Long last = lastMeetingNaMs.get(player.getUniqueId());
+        if (last != null && now - last < 200L) return;
+        lastMeetingNaMs.put(player.getUniqueId(), now);
+        player.sendMessage(Component.text("N/A", NamedTextColor.RED));
     }
 }
